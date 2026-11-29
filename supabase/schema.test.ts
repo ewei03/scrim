@@ -101,7 +101,7 @@ const createCrew = async (user: string, name: string, ...games: string[]) => {
 };
 
 /**
- * Accounts own at most 4 crews, so a test group that makes crews for Ann
+ * Accounts own at most 6 crews, so a test group that makes crews for Ann
  * first deletes the ones earlier groups made (each group uses only its own).
  */
 const clearCrewsOf = (user: string) => db.query("delete from crews where created_by = $1", [user]);
@@ -164,7 +164,7 @@ describe("schema", () => {
     await expect(as(ANN, "select create_crew('X', null)")).rejects.toThrow(/time zone/);
     const [la] = await as<{ id: string; timezone: string }>(ANN, "select * from create_crew('West', 'America/Los_Angeles')");
     expect(la.timezone).toBe("America/Los_Angeles");
-    await as(ANN, "select delete_crew($1)", [la.id]); // accounts own at most 4 crews
+    await as(ANN, "select delete_crew($1)", [la.id]); // accounts own at most 6 crews
     crew = await createCrew(ANN, "Breakfast Club");
   });
 
@@ -339,8 +339,8 @@ describe("extension", () => {
     await as(BOB, "select join_crew($1)", [weekend.invite_code]);
     await as(EVE, "select join_crew($1)", [weekend.invite_code]);
     await createCrew(ANN, "Work", "wordle");
-    // A crew that doesn't play Wordle, which Wordle results skip. Bob joins
-    // (Ann's already in 4 crews, the most anyone can be in).
+    // A crew that doesn't play Wordle, which Wordle results skip. Bob joins.
+    // Ann stays out of it.
     const krillionOnly = await createCrew(EVE, "Krillion Only", "krillion");
     await as(BOB, "select join_crew($1)", [krillionOnly.invite_code]);
   });
@@ -1536,36 +1536,36 @@ describe("crew limits", () => {
     expect(names.map((n) => n.display_name)).toEqual(["DArcy Jr", "Real Name", "Player"]);
   });
 
-  it("keeps each account to 4 crews, owned and joined together, and checks that first when joining", async () => {
+  it("keeps each account to 6 crews, owned and joined together, and checks that first when joining", async () => {
     const [user, host] = [id(60), id(61)];
     await db.query(
-      `insert into auth.users (id, raw_user_meta_data) values ($1, '{"display_name":"Four Max"}'), ($2, '{"display_name":"Host 4"}')`,
+      `insert into auth.users (id, raw_user_meta_data) values ($1, '{"display_name":"Six Max"}'), ($2, '{"display_name":"Host 6"}')`,
       [user, host],
     );
     const mine = [];
-    for (let i = 0; i < 3; i++) mine.push(await createCrew(user, `Crew ${i}`));
+    for (let i = 0; i < 5; i++) mine.push(await createCrew(user, `Crew ${i}`));
     const joined = await createCrew(host, "Joined One");
     const another = await createCrew(host, "Another One");
     await as(user, "select join_crew($1)", [joined.invite_code]);
 
-    // In 4: no making or joining another.
-    await expect(createCrew(user, "One Too Many")).rejects.toThrow(/in 4 crews/);
-    await expect(as(user, "select join_crew($1)", [another.invite_code])).rejects.toThrow(/in 4 crews.*Leave one/);
+    // In 6: no making or joining another.
+    await expect(createCrew(user, "One Too Many")).rejects.toThrow(/in 6 crews/);
+    await expect(as(user, "select join_crew($1)", [another.invite_code])).rejects.toThrow(/in 6 crews.*Leave one/);
     // The limit comes before anything about the crew itself.
-    await expect(as(user, "select join_crew('nosuchcrew')")).rejects.toThrow(/in 4 crews/);
+    await expect(as(user, "select join_crew('nosuchcrew')")).rejects.toThrow(/in 6 crews/);
     // Opening a crew you're already in is fine.
     await as(user, "select join_crew($1)", [mine[0].invite_code]);
     await as(user, "select join_crew($1)", [joined.invite_code]);
 
-    // Approval checks it too: asking while in 4 is refused, and so is being let in after filling up.
+    // Approval checks it too: asking while in 6 is refused, and so is being let in after filling up.
     await as(host, "select update_crew_settings($1, p_require_approval => true)", [another.id]);
-    await expect(as(user, "select join_crew($1)", [another.invite_code])).rejects.toThrow(/in 4 crews/);
+    await expect(as(user, "select join_crew($1)", [another.invite_code])).rejects.toThrow(/in 6 crews/);
     await as(user, "select leave_crew($1)", [joined.id]);
     await as(user, "select join_crew($1)", [another.invite_code]); // asks
     await as(host, "select update_crew_settings($1, p_require_approval => false)", [joined.id]);
-    await as(user, "select join_crew($1)", [joined.invite_code]); // back to 4
+    await as(user, "select join_crew($1)", [joined.invite_code]); // back to 6
     await expect(as(host, "select answer_join_request($1, $2, true)", [another.id, user])).rejects.toThrow(
-      /already in 4 crews/,
+      /already in 6 crews/,
     );
 
     // Leaving or deleting one makes room.

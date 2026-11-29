@@ -65,7 +65,7 @@ game. Pasting the game's share text is the fallback; scores can't be typed in.
   games, and a crew owner can turn guest joins off. A guest account with
   nothing left (no crews, no scores) is deleted a day after it was made
   (checked every 5 minutes via pg_cron).
-- **Limits:** a crew holds 10 players; an account is in at most 4 crews, owned and
+- **Limits:** a crew holds 10 players; an account is in at most 6 crews, owned and
   joined together (checked first when joining);
   display names and crew names are up to 16 characters.
 - **Function permissions:** only the RPCs the site and extension use can be

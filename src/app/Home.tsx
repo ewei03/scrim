@@ -70,7 +70,7 @@ function Landing() {
  * Crews one account can be in at once, owned and joined together (join_crew
  * and create_crew enforce it). Guests can't make any.
  */
-const MAX_CREWS = 4;
+const MAX_CREWS = 6;
 
 /**
  * "Sam's Crew", or "Sam's Crew 2", "Sam's Crew 3"… if the user already has a
