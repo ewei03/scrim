@@ -12,11 +12,11 @@ declare
 begin
   if auth.uid() is null then raise exception 'Not signed in'; end if;
   if (select is_guest from profiles where id = auth.uid()) then
-    raise exception 'Sign in with Google to create a crew. Guests can join crews with an invite link.';
+    raise exception 'Sign in with Google to create a crew. Guests can only join crews.';
   end if;
   perform pg_advisory_xact_lock(hashtext('crew_count:' || auth.uid()::text));
   if crew_count(auth.uid()) >= 6 then
-    raise exception 'You''re in 6 crews, the most you can. Leave or delete one to make another.';
+    raise exception 'You''re already in the maximum number of crews. Leave or delete one to make another.';
   end if;
   if p_timezone is null or not is_valid_timezone(p_timezone) then
     raise exception 'Unknown time zone: %', p_timezone;
@@ -49,7 +49,7 @@ begin
     select 1 from crew_members m join crews x on x.id = m.crew_id
     where x.invite_code = lower(trim(p_code)) and m.user_id = auth.uid()
   ) then
-    raise exception 'You''re in 6 crews, the most you can. Leave one to join another.';
+    raise exception 'You''re already in the maximum number of crews. Leave one to join another.';
   end if;
 
   select * into c from crews where invite_code = lower(trim(p_code));
@@ -100,7 +100,7 @@ begin
 
   perform pg_advisory_xact_lock(hashtext('crew_count:' || p_user::text));
   if crew_count(p_user) >= 6 then
-    raise exception 'They''re already in 6 crews, the most anyone can be in.';
+    raise exception 'They''re already in the maximum number of crews.';
   end if;
   perform 1 from crews where id = p_crew for update;
   if (select count(*) from crew_members where crew_id = p_crew) >= 10 then
