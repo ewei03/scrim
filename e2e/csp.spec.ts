@@ -4,6 +4,16 @@ import { hasSupabase, loginBrowser, newGuest } from "./support/accounts";
 // The Content Security Policy (src/lib/csp.ts): Scrim's own pages load with
 // no violations, and a script on the page can't send data anywhere else.
 
+/**
+ * Waits for a page to load and settle. Not "networkidle": Turnstile on the
+ * guest form keeps talking to Cloudflare, so the network never goes quiet.
+ */
+async function settle(page: Page) {
+  await page.waitForLoadState("load");
+  // Violations come in as the page's scripts run; give them a moment.
+  await page.waitForTimeout(2000);
+}
+
 /** Collects CSP violations reported on the page from now on. */
 async function watchViolations(page: Page) {
   await page.addInitScript(() => {
@@ -27,7 +37,7 @@ test("signed-out pages load without violations", async ({ page }) => {
   const violations = await watchViolations(page);
   for (const path of ["/", "/games", "/privacy"]) {
     await page.goto(path);
-    await page.waitForLoadState("networkidle");
+    await settle(page);
     expect(await violations(), path).toEqual([]);
   }
 });
@@ -41,7 +51,7 @@ test("signed-in pages load without violations", async ({ page, context }) => {
   const violations = await watchViolations(page);
   for (const path of ["/", "/profile", "/crew/nosuchcrew"]) {
     await page.goto(path);
-    await page.waitForLoadState("networkidle");
+    await settle(page);
     expect(await violations(), path).toEqual([]);
   }
 });

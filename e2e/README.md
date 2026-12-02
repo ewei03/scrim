@@ -41,6 +41,14 @@ port 3000. Open the site as `localhost`, not `127.0.0.1`.
    their own dev server against it (stop yours first: with a test project they
    won't reuse one, so they can't quietly hit the live project), and load a
    copy of the extension that's allowed to talk to it.
+4. **If CAPTCHA is on** (Supabase → Authentication → Attack Protection), guest
+   and password sign-ins need a Turnstile token, which a test can't solve.
+   Use a test project for this: give it Turnstile's always-pass test secret
+   `1x0000000000000000000000000000000AA`, and set `E2E_TURNSTILE_SITE_KEY` to
+   `1x00000000000000000000AA` (always passes) and `E2E_CAPTCHA_TOKEN` to
+   `XXXX.DUMMY.TOKEN.XXXX` (the token it gives) in `.env.test.local`. The
+   live project's real secret rejects these, so don't point the tests at it
+   with CAPTCHA on.
 
 ## What they touch
 

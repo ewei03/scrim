@@ -23,6 +23,13 @@ export const accounts = {
 };
 export type AccountName = keyof typeof accounts;
 
+/**
+ * With CAPTCHA on in the Supabase project, guest and password sign-ins need a
+ * token. Give the test project Turnstile's always-pass test secret, and this
+ * its dummy token (see e2e/README.md).
+ */
+const CAPTCHA_TOKEN = process.env.E2E_CAPTCHA_TOKEN || undefined;
+
 export const hasSupabase = Boolean(URL_ && KEY);
 export const hasAccounts = Object.values(accounts).every((a) => a.email && a.password);
 export const NO_ACCOUNTS =
@@ -38,7 +45,11 @@ function newClient() {
 export async function signIn(which: AccountName): Promise<Signed> {
   const a = accounts[which];
   const client = newClient();
-  const { data, error } = await client.auth.signInWithPassword({ email: a.email!, password: a.password! });
+  const { data, error } = await client.auth.signInWithPassword({
+    email: a.email!,
+    password: a.password!,
+    options: { captchaToken: CAPTCHA_TOKEN },
+  });
   if (error || !data.session) throw new Error(`Couldn't sign in the ${which} test account: ${error?.message}`);
   const userId = data.session.user.id;
   await client.from("profiles").update({ display_name: a.name }).eq("id", userId);
@@ -48,7 +59,9 @@ export async function signIn(which: AccountName): Promise<Signed> {
 /** A new guest with this name. */
 export async function newGuest(name: string): Promise<Signed> {
   const client = newClient();
-  const { data, error } = await client.auth.signInAnonymously({ options: { data: { display_name: name } } });
+  const { data, error } = await client.auth.signInAnonymously({
+    options: { data: { display_name: name }, captchaToken: CAPTCHA_TOKEN },
+  });
   if (error || !data.session) throw new Error(`Couldn't make a guest: ${error?.message}`);
   return { client, session: data.session, userId: data.session.user.id };
 }

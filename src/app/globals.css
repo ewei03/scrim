@@ -389,6 +389,11 @@ main.container {
   font-size: calc(3.4rem * var(--display-scale));
 }
 
+/* Turnstile's container: takes no space unless it has to show its checkbox. */
+.turnstile:empty {
+  display: none;
+}
+
 .divider {
   display: flex;
   align-items: center;

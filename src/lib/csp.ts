@@ -21,7 +21,12 @@ export type CspOptions = {
   dev: boolean;
   /** A Vercel preview deployment, which shows Vercel's toolbar. */
   preview?: boolean;
+  /** NEXT_PUBLIC_TURNSTILE_SITE_KEY is set: guest sign-in loads Cloudflare Turnstile. */
+  turnstile?: boolean;
 };
+
+/** Cloudflare Turnstile (see Turnstile.tsx): its script and its frame. */
+const TURNSTILE = "https://challenges.cloudflare.com";
 
 /** The origin of a URL, or null if it isn't an http(s) URL. */
 function originOf(url: string | undefined): string | null {
@@ -34,21 +39,22 @@ function originOf(url: string | undefined): string | null {
   }
 }
 
-export function buildCsp({ supabaseUrl, dev, preview = false }: CspOptions): string {
+export function buildCsp({ supabaseUrl, dev, preview = false, turnstile = false }: CspOptions): string {
   const supabase = originOf(supabaseUrl);
   // Supabase realtime and auth use websockets on the same host.
   const supabaseWs = supabase?.replace(/^http/, "ws");
   const vercel = preview ? ["https://vercel.live"] : [];
+  const captcha = turnstile ? [TURNSTILE] : [];
 
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", "'unsafe-inline'", `${GOOGLE_GSI}client`, ...vercel, ...(dev ? ["'unsafe-eval'"] : [])],
+    "script-src": ["'self'", "'unsafe-inline'", `${GOOGLE_GSI}client`, ...captcha, ...vercel, ...(dev ? ["'unsafe-eval'"] : [])],
     // React renders style="" attributes, and Google's button brings its own sheet.
     "style-src": ["'self'", "'unsafe-inline'", `${GOOGLE_GSI}style`, ...vercel],
     "img-src": ["'self'", "data:", "blob:", ...vercel],
     "font-src": ["'self'", ...vercel],
     "connect-src": ["'self'", ...(supabase ? [supabase, supabaseWs!] : []), GOOGLE_GSI, ...vercel],
-    "frame-src": [GOOGLE_GSI, ...vercel],
+    "frame-src": [GOOGLE_GSI, ...captcha, ...vercel],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'"],

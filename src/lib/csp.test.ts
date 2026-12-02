@@ -65,6 +65,15 @@ describe("content security policy", () => {
     expect(dev["upgrade-insecure-requests"]).toBeUndefined();
   });
 
+  it("allows Cloudflare Turnstile only when a site key is set", () => {
+    expect(JSON.stringify(prod)).not.toContain("challenges.cloudflare.com");
+    const p = parse(buildCsp({ supabaseUrl: SUPABASE, dev: false, turnstile: true }));
+    expect(p["script-src"]).toContain("https://challenges.cloudflare.com");
+    expect(p["frame-src"]).toContain("https://challenges.cloudflare.com");
+    // It runs in its own frame: the page itself still talks only to Scrim, Supabase and Google.
+    expect(p["connect-src"]).toEqual(prod["connect-src"]);
+  });
+
   it("allows Vercel's toolbar on preview deployments only", () => {
     expect(JSON.stringify(prod)).not.toContain("vercel.live");
     const preview = parse(buildCsp({ supabaseUrl: SUPABASE, dev: false, preview: true }));

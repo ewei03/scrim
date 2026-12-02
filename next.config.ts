@@ -5,6 +5,7 @@ const csp = buildCsp({
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
   dev: process.env.NODE_ENV === "development",
   preview: process.env.VERCEL_ENV === "preview",
+  turnstile: Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY),
 });
 
 const nextConfig: NextConfig = {
@@ -12,7 +13,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   // Security headers on every page. The CSP (src/lib/csp.ts) keeps scripts to
-  // Scrim's own and Google sign-in's, keeps requests to Scrim, its Supabase
+  // Scrim's own, Google sign-in's and Turnstile's, keeps requests to Scrim, its Supabase
   // project and Google sign-in, and stops other sites framing Scrim.
   async headers() {
     return [

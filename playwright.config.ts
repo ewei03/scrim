@@ -51,6 +51,9 @@ export default defineConfig({
     env: {
       NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
+      // Turnstile on the guest form: a test key for the test project (see e2e/README.md).
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY:
+        process.env.E2E_TURNSTILE_SITE_KEY ?? process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "",
     },
     timeout: 180_000,
   },
