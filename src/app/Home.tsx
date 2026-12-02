@@ -17,7 +17,7 @@ import { useExtension } from "@/lib/extension";
 import { inviteCode } from "@/lib/invite";
 import { cleanName, MAX_CREW_NAME, typedName } from "@/lib/names";
 import { inSavedOrder, savedGameOrder, syncGameOrder } from "@/lib/gameOrder";
-import { mainId } from "@/games/modes";
+import { groupName, mainId } from "@/games/modes";
 import { errorMessage, rpc, supabase } from "@/lib/supabase";
 import { crewDeadline, crewPuzzle, localTimeZone } from "@/lib/rounds";
 import type { Crew, Round } from "@/lib/types";
@@ -47,13 +47,13 @@ function Landing() {
             <h1>
               DAILY PUZZLE
               <br />
-              SHOWDOWNS.
+              SHOWDOWNS...
             </h1>
-            <p>Turn your daily puzzles into a competition!</p>
+            <RotatingTagline />
           </section>
           <ol className="steps">
-            <li>Start a crew with your friends</li>
-            <li>Play your favourite games</li>
+            <li>Start a crew with your friends.</li>
+            <li>Play your favourite games.</li>
             <li>Beat your friends and earn bragging rights!</li>
           </ol>
         </div>
@@ -63,6 +63,35 @@ function Landing() {
       </div>
       <SignIn title="Start scrimming" />
     </div>
+  );
+}
+
+/** Every supported game, once each: a game with modes goes by its group's name. */
+const HERO_GAMES = [...new Set(gameList().map((g) => groupName(g.id, g.name)))];
+/** How long each line stays before the next one fades in over it. */
+const HERO_SWITCH_MS = 5000;
+
+/**
+ * "...where Wordle becomes competitive!", crossfading into the same line for
+ * the next game every few seconds. Every version sits in the same spot, so
+ * one fades out as the next fades in (the fade itself is .tagline-line's).
+ */
+function RotatingTagline() {
+  const [index, setIndex] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => setIndex((i) => (i + 1) % HERO_GAMES.length), HERO_SWITCH_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <p className="tagline">
+      {HERO_GAMES.map((game, i) => (
+        <span key={game} className="tagline-line" data-shown={i === index} aria-hidden={i !== index}>
+          ...where {game} becomes competitive!
+        </span>
+      ))}
+    </p>
   );
 }
 

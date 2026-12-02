@@ -780,8 +780,34 @@ select.input {
   font-size: 1.1rem;
 }
 
+/* "...where Wordle becomes competitive!": one line per game, stacked in the
+   same cell, so the old one fades out while the new one fades in over it. */
+.tagline {
+  display: grid;
+}
+
+.tagline-line {
+  grid-area: 1 / 1;
+  opacity: 0;
+  filter: blur(3px);
+  transition:
+    opacity 0.8s cubic-bezier(0.45, 0, 0.55, 1),
+    filter 0.8s cubic-bezier(0.45, 0, 0.55, 1);
+}
+
+.tagline-line[data-shown="true"] {
+  opacity: 1;
+  filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tagline-line {
+    filter: none;
+    transition: none;
+  }
+}
+
 .steps {
-  counter-reset: step;
   list-style: none;
   padding: 0;
   margin: 0;
@@ -790,14 +816,14 @@ select.input {
 }
 
 .steps li {
-  counter-increment: step;
   display: flex;
   gap: 12px;
   align-items: baseline;
 }
 
+/* Decorative: the empty alt text keeps screen readers from reading it out. */
 .steps li::before {
-  content: counter(step, decimal-leading-zero);
+  content: "→" / "";
   font-family: var(--font-display), var(--emoji);
   font-size: calc(1.5rem * var(--display-scale));
   color: var(--accent-text);
