@@ -205,7 +205,10 @@
     for (const old of document.querySelectorAll("[data-scrim-toast]")) old.remove();
     const host = document.createElement("div");
     host.dataset.scrimToast = "";
-    host.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:2147483647";
+    // Sit above the catch-up warning (background.js) if it's showing.
+    const warning = document.querySelector("[data-scrim-catchup]");
+    const bottom = 20 + (warning ? warning.getBoundingClientRect().height + 10 : 0);
+    host.style.cssText = `position:fixed;right:20px;bottom:${bottom}px;z-index:2147483647`;
     const shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `
       <style>

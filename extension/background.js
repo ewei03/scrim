@@ -308,19 +308,85 @@ function catchUp() {
 }
 
 async function checkEachGame() {
-  for (const g of CATCH_UP) {
-    const results = await getResults();
-    if (results[`${g.game}:${g.today()}`]) continue;
-    const scripts = contentScriptsFor(g.url);
-    if (!scripts) continue;
-    const open = await chrome.tabs.query({ url: scripts.matches });
-    if (open.length) {
-      // Its content script reports a finished game by itself; make sure it's there.
-      await inject(open[0].id, scripts.js);
-    } else {
-      await visitInBackground(g.url);
+  try {
+    for (const g of CATCH_UP) {
+      const results = await getResults();
+      if (results[`${g.game}:${g.today()}`]) continue;
+      const scripts = contentScriptsFor(g.url);
+      if (!scripts) continue;
+      const open = await chrome.tabs.query({ url: scripts.matches });
+      if (open.length) {
+        // Its content script reports a finished game by itself; make sure it's there.
+        await inject(open[0].id, scripts.js);
+      } else {
+        await showCatchUpNotice();
+        await visitInBackground(g.url);
+      }
     }
+  } finally {
+    await hideCatchUpNotice();
   }
+}
+
+// While tabs open and close by themselves, say why on the page the player is
+// looking at (when the extension may run there, e.g. the Scrim site) and on
+// the opened tab itself, in case they switch to it.
+const CATCH_UP_TITLE = "Syncing your scores";
+const CATCH_UP_BODY = "Scrim is opening each game in a background tab to update your scores for today.";
+const CHECK_TAB_TITLE = "Opened by Scrim";
+const CHECK_TAB_BODY = "Scrim opened this tab to collect today's score - it will close by itself shortly. Avoid interacting with this page.";
+/** The tab showing the catch-up notice, if any. */
+let noticeTabId = null;
+
+async function showCatchUpNotice() {
+  const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  if (!active?.id || visits.has(active.id)) return;
+  if (noticeTabId !== null && noticeTabId !== active.id) await hideCatchUpNotice();
+  noticeTabId = active.id;
+  await chrome.scripting
+    .executeScript({ target: { tabId: active.id }, func: renderNotice, args: [CATCH_UP_TITLE, CATCH_UP_BODY] })
+    .catch(() => {}); // a page the extension can't run on
+}
+
+async function hideCatchUpNotice() {
+  if (noticeTabId === null) return;
+  const tabId = noticeTabId;
+  noticeTabId = null;
+  await chrome.scripting.executeScript({ target: { tabId }, func: renderNotice, args: [null, null] }).catch(() => {});
+}
+
+// A tab the catch-up opened has loaded: label it.
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status !== "complete" || !visits.has(tabId)) return;
+  chrome.scripting
+    .executeScript({ target: { tabId }, func: renderNotice, args: [CHECK_TAB_TITLE, CHECK_TAB_BODY] })
+    .catch(() => {});
+});
+
+/**
+ * Runs in the page: shows a lasting warning in the bottom right, styled like
+ * the result notices (scrim-content.js), or removes it when title is null.
+ * Must be self-contained.
+ */
+function renderNotice(title, body) {
+  document.querySelector("[data-scrim-catchup]")?.remove();
+  if (title === null) return;
+  const host = document.createElement("div");
+  host.dataset.scrimCatchup = "";
+  host.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:2147483647";
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `
+    <style>
+      .t{font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;background:#fff4d6;color:#1c1b19;
+         border:2px solid #1c1b19;box-shadow:3px 3px 0 #1c1b19;padding:10px 14px;max-width:320px;cursor:pointer}
+      .h{font-weight:700;letter-spacing:.06em;font-size:12px;color:#ff5b1f}
+      .ti{font-weight:700;margin:2px 0}
+    </style>
+    <div class="t" role="alert"><div class="h">SCRIM ⚠</div><div class="ti"></div><div class="b"></div></div>`;
+  shadow.querySelector(".ti").textContent = title;
+  shadow.querySelector(".b").textContent = body;
+  host.addEventListener("click", () => host.remove());
+  document.body.appendChild(host);
 }
 
 async function visitInBackground(url) {

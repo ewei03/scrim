@@ -78,6 +78,7 @@ NYT account or knowing today's answer.
 | `navigation.spec.ts` | Help, theme toggle, Feedback and Suggest a game (× / outside click / Escape), GitHub, @eggnonk, Privacy & Terms, old URLs |
 | `crew.spec.ts` | Create, invite (friend + guest), duplicate names refused, settings (rename, hide scores, time zone, remove member), games (built-in + custom), delete, leave |
 | `extension.spec.ts` | Finishing a game: not connected, connected (straight into the crew), played signed out of NYT, unfinished, played before the crew picked the game, extension popup |
+| `extension-catchup.spec.ts` | While the extension opens games by itself to collect scores: a warning on the page you're on, a label on the opened tab, both gone once it's done; score notices sit above the warning |
 | `extension-autoconnect.spec.ts` | Signing in connects the extension by itself; signing out disconnects it |
 | `manual.spec.ts` | Pasting results (invalid ones refused, wrong day, a good one), hidden scores, voiding, custom game scores |
 | `midnight.spec.ts` | The crew's day rolling over at midnight (faked browser clock): results move to the archive, rankings update, a new day starts |
