@@ -39,11 +39,15 @@ import { saveOpenCards, savedOpenCards } from "@/lib/cardState";
 import { cleanName, MAX_CREW_NAME, typedName } from "@/lib/names";
 import { crewStats } from "@/lib/stats";
 import { errorMessage, rpc, supabase } from "@/lib/supabase";
+import { startVersionPoller } from "@/lib/versionPoller";
 import { dateIn, formatDay, formatTime, timeLeft } from "@/lib/time";
 import { zoneGroups } from "@/lib/timezones";
 import { isClosed, type BoardRow, type Crew, type EntrySource, type Round } from "@/lib/types";
 
+/** How often an open crew page asks whether anything changed (crew_version, 0051). */
 const POLL_MS = 10_000;
+/** Re-read everything at least this often anyway, in case a change slipped past the version. */
+const MAX_STALE_MS = 5 * 60_000;
 
 const TABS = [
   { id: "today", label: "Today" },
@@ -102,7 +106,8 @@ export function CrewView() {
   );
 }
 
-const REFRESH_MS = 20_000;
+/** While waiting for a join request to be answered: how often to look. */
+const PENDING_REFRESH_MS = 20_000;
 
 /** The crew was deleted, or you're not in it any more (left elsewhere, or removed). */
 class CrewGoneError extends Error {}
@@ -322,20 +327,36 @@ function CrewPage() {
     load(true);
   }, [load]);
 
-  // Keep members, games, rankings and past days current: every so often while
-  // the page is visible, and when you come back to it. (Today's scoreboards
-  // poll on their own, more often.)
+  // Waiting for the owner to let you in: you can't read the crew's version
+  // yet, so look again every so often (opening the link again asks to join).
   useEffect(() => {
+    if (pending === null) return;
     const refresh = () => {
-      if (document.visibilityState === "visible") load(pending !== null);
+      if (document.visibilityState === "visible") load(true);
     };
-    const timer = setInterval(refresh, REFRESH_MS);
+    const timer = setInterval(refresh, PENDING_REFRESH_MS);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [load, pending]);
+
+  // Keep everything current: ask the server whether anything about the crew
+  // changed (one tiny read), and only then re-read the crew and its boards.
+  // Only while the page is visible; coming back to it checks at once.
+  useEffect(() => {
+    if (!crewId || pending !== null) return;
+    return startVersionPoller({
+      fetchVersion: () => rpc<string | null>("crew_version", { p_crew: crewId }),
+      onChange: () => {
+        load();
+        setBoardsKey((k) => k + 1);
+      },
+      intervalMs: POLL_MS,
+      maxStaleMs: MAX_STALE_MS,
+    });
+  }, [crewId, pending, load]);
 
   async function refreshNow() {
     setRefreshing(true);
@@ -417,9 +438,8 @@ function CrewPage() {
         );
       }
     };
+    // Again whenever the crew's version moves (boardsKey).
     check();
-    const poll = setInterval(check, POLL_MS);
-    return () => clearInterval(poll);
   }, [crewId, userId, otherModes, boardsKey, onPlayed, keepBoard]);
 
   const today = crew ? `${crew.timezone}:${games.map((g) => crewPuzzle(findGame(g), crew, new Date(now))).join()}` : "";
@@ -1072,12 +1092,9 @@ function TodayRound({
     [crew.id, game.id, puzzleId, onBoard],
   );
 
+  // Loaded again when the crew's version moves (refreshKey), not on a timer.
   useEffect(() => {
     loadBoard();
-    const poll = setInterval(() => {
-      if (document.visibilityState === "visible") loadBoard();
-    }, POLL_MS);
-    return () => clearInterval(poll);
   }, [loadBoard, refreshKey]);
 
   const submitted = board.some((r) => r.user_id === user?.id);

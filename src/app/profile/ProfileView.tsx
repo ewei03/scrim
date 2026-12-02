@@ -93,6 +93,9 @@ function Profile() {
         <button className="btn" onClick={signOut}>
           Sign out
         </button>
+        <p className="danger-zone small">
+          <Link href="/profile/delete">Delete my account</Link>
+        </p>
       </section>
       {error && <p className="error">{error}</p>}
 

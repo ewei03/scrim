@@ -440,6 +440,195 @@ describe("extension", () => {
   });
 });
 
+describe("crew versions", () => {
+  const V1 = "00000000-0000-0000-0000-0000000000f1";
+  const V2 = "00000000-0000-0000-0000-0000000000f2";
+  const V3 = "00000000-0000-0000-0000-0000000000f3";
+  let crew: CrewRow;
+  let other: CrewRow;
+
+  const version = async (user: string | null, c: CrewRow) =>
+    (await as<{ v: string | null }>(user, "select crew_version($1) as v", [c.id]))[0].v;
+  /** Runs a change and says whether the crew's version moved. */
+  const changes = async (change: () => Promise<unknown>, c = crew, user = V1) => {
+    const before = await version(user, c);
+    await change();
+    return (await version(user, c)) !== before;
+  };
+
+  beforeAll(async () => {
+    await db.query(
+      `insert into auth.users (id, raw_user_meta_data) values
+       ($1, '{"display_name":"Vera"}'), ($2, '{"display_name":"Vic"}'), ($3, '{"display_name":"Val"}')`,
+      [V1, V2, V3],
+    );
+    crew = await createCrew(V1, "Versioned", "wordle");
+    other = await createCrew(V3, "Elsewhere", "wordle");
+  });
+
+  it("is only readable by members, and anonymous callers can't call it", async () => {
+    expect(await version(V1, crew)).toMatch(/^\d+:\d+$/);
+    expect(await version(V2, crew)).toBeNull();
+    await expect(as(null, "select crew_version($1)", [crew.id])).rejects.toThrow(/permission denied/);
+    await expect(as(V1, "select * from crew_versions")).rejects.toThrow(/permission denied/);
+    await expect(as(V1, "select bump_crew_version($1)", [crew.id])).rejects.toThrow(/permission denied/);
+  });
+
+  it("changes when someone joins, plays, gets voided or leaves", async () => {
+    expect(await changes(() => as(V2, "select join_crew($1)", [crew.invite_code]))).toBe(true);
+    expect(await changes(() => submitEntry(V2, crew.id, solve(T, 3)))).toBe(true);
+    // (Looked up directly: Vera hasn't played, so she can't see Vic's entry yet.)
+    const { rows } = await db.query<{ id: string }>("select id from entries where user_id = $1", [V2]);
+    expect(await changes(() => as(V1, "select void_entry($1)", [rows[0].id]))).toBe(true);
+    expect(await changes(() => as(V2, "select leave_crew($1)", [crew.id]))).toBe(true);
+  });
+
+  it("changes with the crew's settings, games and custom games", async () => {
+    expect(await changes(() => as(V1, "select update_crew_settings($1, p_name => 'Versioned Two')", [crew.id]))).toBe(true);
+    expect(await changes(() => as(V1, "select set_crew_game($1, 'connections', true)", [crew.id]))).toBe(true);
+    expect(
+      await changes(() =>
+        as(V1, "select * from create_custom_game($1, $2)", [
+          crew.id,
+          JSON.stringify({ name: "Darts", color: "#3eb489", score_type: "points", higher_is_better: true }),
+        ]),
+      ),
+    ).toBe(true);
+  });
+
+  it("changes when a member renames themselves, but not for crews they aren't in", async () => {
+    expect(await changes(() => as(V1, "update profiles set display_name = 'Veronica' where id = $1", [V1]))).toBe(true);
+    expect(await changes(() => as(V1, "update profiles set display_name = 'Vera' where id = $1", [V1]), other, V3)).toBe(
+      false,
+    );
+  });
+
+  it("doesn't change for another crew's activity", async () => {
+    expect(await changes(() => submitEntry(V3, other.id, solve(T, 4)))).toBe(false);
+    expect(await changes(() => submitEntry(V1, crew.id, solve(T, 4)), other, V3)).toBe(false);
+  });
+
+  it("changes when a round closes, though nothing is written", async () => {
+    const before = await version(V1, crew);
+    // Time passing, as far as the round is concerned.
+    await db.query("update rounds set closes_at = now() - interval '1 minute' where crew_id = $1", [crew.id]);
+    const after = await version(V1, crew);
+    expect(after).not.toBe(before);
+    expect(after!.split(":")[1]).not.toBe(before!.split(":")[1]);
+  });
+
+  it("goes with the crew, and doesn't stop the crew being deleted", async () => {
+    await as(V3, "select delete_crew($1)", [other.id]);
+    expect((await db.query("select 1 from crew_versions where crew_id = $1", [other.id])).rows).toEqual([]);
+    expect(await version(V3, other)).toBeNull();
+  });
+});
+
+describe("delete account", () => {
+  const DEL = "00000000-0000-0000-0000-0000000000d1";
+  const MATE = "00000000-0000-0000-0000-0000000000d2";
+  const GST = "00000000-0000-0000-0000-0000000000d3";
+  let handover: CrewRow;
+  let guestOnly: CrewRow;
+  let matesCrew: CrewRow;
+  let token: string;
+
+  const count = async (sql: string, params: unknown[] = []) =>
+    (await db.query<{ n: number }>(`select count(*)::int as n from ${sql}`, params)).rows[0].n;
+  /** Joins a crew at a given time, so who joined first is clear. */
+  const joinAt = async (user: string, crew: CrewRow, at: string) => {
+    await as(user, "select join_crew($1)", [crew.invite_code]);
+    await db.query("update crew_members set joined_at = $3 where crew_id = $1 and user_id = $2", [crew.id, user, at]);
+  };
+
+  beforeAll(async () => {
+    await db.query(
+      `insert into auth.users (id, raw_user_meta_data, is_anonymous) values
+       ($1, '{"display_name":"Leaver"}', false), ($2, '{"display_name":"Mate"}', false), ($3, '{"display_name":"Guesty"}', true)`,
+      [DEL, MATE, GST],
+    );
+    // Handover: a guest joined before Mate, but guests can't own crews.
+    handover = await createCrew(DEL, "Handover", "wordle");
+    await joinAt(GST, handover, "2024-01-01");
+    await joinAt(MATE, handover, "2024-02-01");
+    // Only a guest besides the owner: nobody can take it.
+    guestOnly = await createCrew(DEL, "Guests Only", "wordle");
+    await joinAt(GST, guestOnly, "2024-01-01");
+    // Mate's crew, which Leaver is in.
+    matesCrew = await createCrew(MATE, "Mates", "wordle");
+    await joinAt(DEL, matesCrew, "2024-01-01");
+
+    await submitEntry(DEL, handover.id, solve(T, 3));
+    await submitEntry(MATE, handover.id, solve(T, 4));
+    await submitEntry(DEL, matesCrew.id, solve(T, 3));
+    token = (await as<{ create_extension_token: string }>(DEL, "select create_extension_token()"))[0]
+      .create_extension_token;
+    await as(DEL, "select send_feedback('problem', 'Bye', null, null, 'leaver@example.com')");
+  });
+
+  it("says what will happen to each crew you own, before anything changes", async () => {
+    const plan = await as<{ crew_name: string; outcome: string; new_owner_name: string | null }>(
+      DEL,
+      "select crew_name, outcome, new_owner_name from delete_account_plan()",
+    );
+    expect(plan).toEqual([
+      { crew_name: "Handover", outcome: "transferred", new_owner_name: "Mate" },
+      { crew_name: "Guests Only", outcome: "deleted", new_owner_name: null },
+    ]);
+    // Your plan only: Mate's crew isn't in Leaver's, and Mate's lists only Mates.
+    expect((await as(MATE, "select crew_name from delete_account_plan()")).map((r) => r.crew_name)).toEqual(["Mates"]);
+    expect(await count("profiles where id = $1", [DEL])).toBe(1);
+    expect(await count("game_suggestions where email = 'leaver@example.com'")).toBe(1);
+  });
+
+  it("can only be done by a signed-in user, to themselves", async () => {
+    await expect(as(null, "select delete_account()")).rejects.toThrow(/permission denied/);
+    await expect(as(null, "select * from delete_account_plan()")).rejects.toThrow(/permission denied/);
+    await expect(as(DEL, "select crew_successor($1)", [handover.id])).rejects.toThrow(/permission denied/);
+    await expect(as(GST, "select delete_account($1)", [DEL])).rejects.toThrow(/function .* does not exist/);
+  });
+
+  it("deletes the account and everything in it", async () => {
+    await as(DEL, "select delete_account()");
+
+    expect(await count("auth.users where id = $1", [DEL])).toBe(0);
+    expect(await count("profiles where id = $1", [DEL])).toBe(0);
+    expect(await count("crew_members where user_id = $1", [DEL])).toBe(0);
+    expect(await count("entries where user_id = $1", [DEL])).toBe(0);
+    expect(await count("extension_tokens where user_id = $1", [DEL])).toBe(0);
+    expect(await count("game_suggestions where user_id = $1 or email = 'leaver@example.com'", [DEL])).toBe(0);
+    await expect(as(null, "select * from extension_games($1)", [token])).rejects.toThrow(/not connected/);
+  });
+
+  it("hands owned crews to the longest-standing signed-in member, or deletes them", async () => {
+    const { rows } = await db.query<{ created_by: string }>("select created_by from crews where id = $1", [handover.id]);
+    expect(rows[0].created_by).toBe(MATE);
+    expect(await count("crews where id = $1", [guestOnly.id])).toBe(0);
+    expect(await count("crew_members where crew_id = $1", [guestOnly.id])).toBe(0);
+  });
+
+  it("leaves everyone else's results alone, and tells crews you left", async () => {
+    expect(await count("entries where user_id = $1", [MATE])).toBe(1);
+    expect(await count("crew_members where crew_id = $1", [matesCrew.id])).toBe(1);
+    const removals = await as<{ display_name: string; user_id: string | null }>(
+      MATE,
+      "select display_name, user_id from crew_removals where crew_id = $1",
+      [matesCrew.id],
+    );
+    expect(removals).toEqual([{ display_name: "Leaver", user_id: null }]);
+  });
+
+  it("can't be done twice", async () => {
+    await expect(as(DEL, "select delete_account()")).rejects.toThrow(/Couldn't find your account/);
+  });
+
+  it("works for guests too", async () => {
+    await as(GST, "select delete_account()");
+    expect(await count("profiles where id = $1", [GST])).toBe(0);
+    expect(await count("crew_members where user_id = $1", [GST])).toBe(0);
+  });
+});
+
 describe("extension token expiry", () => {
   const mint = async (user: string) =>
     (await as<{ create_extension_token: string }>(user, "select create_extension_token()"))[0].create_extension_token;
@@ -1834,6 +2023,9 @@ describe("function permissions", () => {
     "create_crew",
     "create_custom_game",
     "create_extension_token",
+    "crew_version",
+    "delete_account",
+    "delete_account_plan",
     "delete_crew",
     "delete_custom_game",
     "extension_disconnect",

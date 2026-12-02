@@ -109,11 +109,15 @@ export default function PrivacyPage() {
       <h3>Deleting your data</h3>
       <p>
         Leaving a crew removes your results for the current day from it; earlier days stay in the crew&apos;s history.
-        To have your account and all your results deleted, open an issue on{" "}
+        To delete your account and all your results, use{" "}
+        <Link href="/profile/delete">Delete my account</Link> on your profile. It takes effect straight away: your
+        results, extension connection and feedback go with it, and crews you own pass to their longest-standing
+        signed-in member (or are deleted if there isn&apos;t one). If you can&apos;t sign in any more, open an issue
+        on{" "}
         <a href={ISSUES} target="_blank" rel="noreferrer">
           GitHub
-        </a>
-        .
+        </a>{" "}
+        instead.
       </p>
 
       <h2 id="terms">Terms of use</h2>
@@ -156,7 +160,7 @@ export default function PrivacyPage() {
 
       <h3>Ending things</h3>
       <p>
-        You can stop using Scrim at any time and ask for your data to be deleted (see above). Accounts, crews or names
+        You can stop using Scrim and delete your account at any time (see above). Accounts, crews or names
         that break these terms may be removed.
       </p>
 
