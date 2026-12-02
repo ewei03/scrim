@@ -82,6 +82,8 @@ async function handle(msg) {
       if (switched) {
         await chrome.storage.local.set({ switchedAt: Object.fromEntries(CATCH_UP.map((g) => [g.game, g.today()])) });
       }
+      // The token this replaces stops working, so a copy of it can't post scores.
+      if (before.token && before.token !== token) await disconnectToken();
       await chrome.storage.local.set({ token, supabaseUrl, supabaseKey, scrimOrigin, userId, displayName, lastUserId: userId });
       // Anything played before connecting gets submitted now: results already
       // seen, then today's games that finished while nothing was watching.
@@ -90,6 +92,7 @@ async function handle(msg) {
       return { ok: true, ...synced };
     }
     case "unpair":
+      await disconnectToken();
       await chrome.storage.local.remove(ACCOUNT_KEYS);
       return { ok: true };
     case "status": {
@@ -216,6 +219,25 @@ async function callSubmit(game, result, raw, player) {
   const crews = reply.body ?? [];
   if (crews.some((c) => c.outcome === "not-yours")) return { ok: true, notYours: true, crews: [] };
   return { ok: true, crews };
+}
+
+/**
+ * Revokes the stored token on the server, so it stops working even if a copy
+ * of it is still around. Best effort: unpairing goes ahead offline, and the
+ * server expires unused tokens anyway.
+ */
+async function disconnectToken() {
+  const c = await chrome.storage.local.get(["token", "supabaseUrl", "supabaseKey"]);
+  if (!c.token || !isAllowed(c.supabaseUrl ?? "", API_HOSTS)) return;
+  try {
+    await fetch(`${c.supabaseUrl}/rest/v1/rpc/extension_disconnect`, {
+      method: "POST",
+      headers: { apikey: c.supabaseKey, Authorization: `Bearer ${c.supabaseKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_token: c.token }),
+    });
+  } catch {
+    // Offline: the token expires on its own after 90 days unused.
+  }
 }
 
 /** Calls a token-authorised RPC. Signs the extension out if the token was revoked. */

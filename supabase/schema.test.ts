@@ -440,6 +440,90 @@ describe("extension", () => {
   });
 });
 
+describe("extension token expiry", () => {
+  const mint = async (user: string) =>
+    (await as<{ create_extension_token: string }>(user, "select create_extension_token()"))[0].create_extension_token;
+  /** Sets when a token was made and last used, straight in the database. */
+  const age = (token: string, created: string, lastUsed: string | null) =>
+    db.query(
+      `update extension_tokens set created_at = now() - $2::interval,
+              last_used_at = case when $3::text is null then null else now() - $3::interval end
+       where token_hash = hash_token($1)`,
+      [token, created, lastUsed],
+    );
+  const lastUsed = async (token: string) =>
+    (
+      await db.query<{ ago: number | null }>(
+        "select extract(epoch from now() - last_used_at)::int as ago from extension_tokens where token_hash = hash_token($1)",
+        [token],
+      )
+    ).rows[0]?.ago;
+  const exists = async (token: string) =>
+    (await db.query("select 1 from extension_tokens where token_hash = hash_token($1)", [token])).rows.length > 0;
+  /** Every RPC the extension calls with its token. */
+  const calls = (token: string) => [
+    as(null, "select * from extension_games($1)", [token]),
+    as(null, "select * from extension_rankings($1)", [token]),
+    as(null, "select * from extension_results($1, '{}')", [token]),
+    as(null, `select * from extension_submit($1, 'wordle', $2, 'auto')`, [token, solve(T, 3)]),
+  ];
+
+  it("works while used within 90 days, counting from the last use", async () => {
+    const token = await mint(ANN);
+    await age(token, "400 days", "89 days");
+    for (const call of calls(token)) await expect(call).resolves.toBeDefined();
+  });
+
+  it("stops working after 90 days unused, for every extension call", async () => {
+    const token = await mint(ANN);
+    await age(token, "120 days", "91 days");
+    for (const call of calls(token)) await expect(call).rejects.toThrow(/not connected/);
+  });
+
+  it("counts a never-used token from when it was made", async () => {
+    const fresh = await mint(ANN);
+    await age(fresh, "89 days", null);
+    await expect(as(null, "select * from extension_games($1)", [fresh])).resolves.toBeDefined();
+    const stale = await mint(ANN);
+    await age(stale, "91 days", null);
+    await expect(as(null, "select * from extension_games($1)", [stale])).rejects.toThrow(/not connected/);
+  });
+
+  it("records use at most once an hour", async () => {
+    const token = await mint(ANN);
+    await as(null, "select * from extension_games($1)", [token]);
+    expect(await lastUsed(token)).toBeLessThan(5);
+    await age(token, "1 day", "30 minutes");
+    await as(null, "select * from extension_games($1)", [token]);
+    expect(await lastUsed(token)).toBeGreaterThanOrEqual(30 * 60 - 5);
+    await age(token, "1 day", "2 hours");
+    await as(null, "select * from extension_games($1)", [token]);
+    expect(await lastUsed(token)).toBeLessThan(5);
+  });
+
+  it("lets the extension revoke just its own token", async () => {
+    const laptop = await mint(BOB);
+    const desktop = await mint(BOB);
+    await as(null, "select extension_disconnect($1)", [laptop]);
+    await expect(as(null, "select * from extension_games($1)", [laptop])).rejects.toThrow(/not connected/);
+    await expect(as(null, "select * from extension_games($1)", [desktop])).resolves.toBeDefined();
+    // Unknown tokens are a quiet no-op.
+    await expect(as(null, "select extension_disconnect('nope')")).resolves.toBeDefined();
+  });
+
+  it("clears out expired tokens, and only those", async () => {
+    const expired = await mint(EVE);
+    const live = await mint(EVE);
+    await age(expired, "200 days", "100 days");
+    await age(live, "200 days", "1 day");
+    await expect(as(EVE, "select remove_expired_extension_tokens()")).rejects.toThrow(/permission denied/);
+    await expect(as(EVE, "select token_user($1)", [live])).rejects.toThrow(/permission denied/);
+    await db.query("select remove_expired_extension_tokens()");
+    expect(await exists(expired)).toBe(false);
+    expect(await exists(live)).toBe(true);
+  });
+});
+
 describe("crew owner controls", () => {
   beforeAll(() => clearCrewsOf(ANN));
   let crew: CrewRow;
@@ -1752,6 +1836,7 @@ describe("function permissions", () => {
     "create_extension_token",
     "delete_crew",
     "delete_custom_game",
+    "extension_disconnect",
     "extension_games",
     "extension_rankings",
     "extension_results",
@@ -1772,7 +1857,7 @@ describe("function permissions", () => {
     "update_custom_game",
     "void_entry",
   ];
-  const EXTENSION = ["extension_games", "extension_rankings", "extension_results", "extension_submit"];
+  const EXTENSION = ["extension_disconnect", "extension_games", "extension_rankings", "extension_results", "extension_submit"];
 
   const callable = async (role: string) =>
     (
