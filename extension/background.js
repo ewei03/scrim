@@ -39,6 +39,8 @@ const isAllowed = (url, hosts) => {
 // Connecting and disconnecting only come from the Scrim site (via the bridge).
 // Anything else could point the extension at another server or account.
 const SITE_ONLY = new Set(["pair", "unpair"]);
+/** Set (to true) when the player turns off opening games in background tabs; kept across accounts. */
+const SYNC_OFF_KEY = "backgroundSyncOff";
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const fromSite = sender.id === chrome.runtime.id && isAllowed(sender.url ?? "", SITE_HOSTS);
@@ -122,9 +124,16 @@ async function handle(msg) {
       // From the popup: e.g. today's games were played on a phone, signed in
       // to the same game accounts as this browser. One already running (e.g.
       // from connecting) may have checked a game before it was finished: let it
-      // end, then check again.
+      // end, then check again. Asked for, so it runs even with syncing off.
       await catchingUp?.catch(() => {});
-      await catchUp();
+      await catchUp({ force: true });
+      return { ok: true };
+    case "sync-off":
+      // "Turn off" on the syncing warning, or the popup's switch: stop opening
+      // games in background tabs, including any check under way.
+      await chrome.storage.local.set({ [SYNC_OFF_KEY]: true });
+      for (const finish of visits.values()) finish();
+      await hideCatchUpNotice();
       return { ok: true };
     case "rankings": {
       const reply = await callRpc("extension_rankings", {});
@@ -376,16 +385,23 @@ const visits = new Map();
 /** The catch-up in progress, so a second request waits for it instead of starting another. */
 let catchingUp = null;
 
-function catchUp() {
-  catchingUp ??= checkEachGame().finally(() => {
+function catchUp({ force = false } = {}) {
+  catchingUp ??= checkEachGame(force).finally(() => {
     catchingUp = null;
   });
   return catchingUp;
 }
 
-async function checkEachGame() {
+/** Whether the player turned off opening games in background tabs. */
+async function syncIsOff() {
+  return (await chrome.storage.local.get(SYNC_OFF_KEY))[SYNC_OFF_KEY] === true;
+}
+
+async function checkEachGame(force) {
   try {
     for (const g of CATCH_UP) {
+      // Turned off (before or during this check): open no more tabs.
+      if (!force && (await syncIsOff())) break;
       const results = await getResults();
       if (results[`${g.game}:${g.today()}`]) continue;
       const scripts = contentScriptsFor(g.url);
@@ -420,7 +436,7 @@ async function showCatchUpNotice() {
   if (noticeTabId !== null && noticeTabId !== active.id) await hideCatchUpNotice();
   noticeTabId = active.id;
   await chrome.scripting
-    .executeScript({ target: { tabId: active.id }, func: renderNotice, args: [CATCH_UP_TITLE, CATCH_UP_BODY] })
+    .executeScript({ target: { tabId: active.id }, func: renderNotice, args: [CATCH_UP_TITLE, CATCH_UP_BODY, true] })
     .catch(() => {}); // a page the extension can't run on
 }
 
@@ -435,16 +451,17 @@ async function hideCatchUpNotice() {
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status !== "complete" || !visits.has(tabId)) return;
   chrome.scripting
-    .executeScript({ target: { tabId }, func: renderNotice, args: [CHECK_TAB_TITLE, CHECK_TAB_BODY] })
+    .executeScript({ target: { tabId }, func: renderNotice, args: [CHECK_TAB_TITLE, CHECK_TAB_BODY, true] })
     .catch(() => {});
 });
 
 /**
  * Runs in the page: shows a lasting warning in the bottom right, styled like
  * the result notices (scrim-content.js), or removes it when title is null.
- * Must be self-contained.
+ * With canTurnOff, a "Turn off" link stops the syncing for good (it can be
+ * turned back on in the popup). Must be self-contained.
  */
-function renderNotice(title, body) {
+function renderNotice(title, body, canTurnOff) {
   document.querySelector("[data-scrim-catchup]")?.remove();
   if (title === null) return;
   const host = document.createElement("div");
@@ -457,10 +474,28 @@ function renderNotice(title, body) {
          border:2px solid #1c1b19;box-shadow:3px 3px 0 #1c1b19;padding:10px 14px;max-width:320px;cursor:pointer}
       .h{font-weight:700;letter-spacing:.06em;font-size:12px;color:#ff5b1f}
       .ti{font-weight:700;margin:2px 0}
+      .off{font:inherit;font-weight:700;display:inline;margin:0;padding:0;border:0;background:none;color:#1c1b19;
+           text-decoration:underline;cursor:pointer}
+      .off:hover{color:#ff5b1f}
+      .off:focus-visible{outline:2px dashed #ff5b1f;outline-offset:2px}
     </style>
     <div class="t" role="alert"><div class="h">SCRIM ⚠</div><div class="ti"></div><div class="b"></div></div>`;
   shadow.querySelector(".ti").textContent = title;
   shadow.querySelector(".b").textContent = body;
+  if (canTurnOff) {
+    const off = document.createElement("button");
+    off.type = "button";
+    off.className = "off";
+    off.textContent = "Turn off";
+    off.title = "Stop Scrim opening games in background tabs. Turn it back on from the extension's popup.";
+    off.addEventListener("click", (e) => {
+      e.stopPropagation();
+      host.remove();
+      chrome.runtime.sendMessage({ type: "sync-off" }).catch(() => {});
+    });
+    // At the end of the message, on its last line.
+    shadow.querySelector(".b").append(" ", off);
+  }
   host.addEventListener("click", () => host.remove());
   document.body.appendChild(host);
 }

@@ -246,6 +246,23 @@
       .small-note {
         font-size: 11px;
       }
+      .setting {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        padding-top: 10px;
+        border-top: 1px solid #77736b;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .setting input {
+        margin: 2px 0 0;
+        accent-color: #1c1b19;
+      }
+      .setting input:focus-visible {
+        outline: 2px dashed #ff5b1f;
+        outline-offset: 2px;
+      }
     </style>
   </head>
   <body>
@@ -292,6 +309,10 @@
           </table>
         </div>
       </section>
+      <label class="setting" id="sync-setting" hidden>
+        <input type="checkbox" id="sync-toggle" />
+        <span>Sync scores in background tabs<br /><span class="muted small-note">Scrim briefly opens your games to collect today's scores.</span></span>
+      </label>
     </main>
     <script src="popup.js"></script>
   </body>
