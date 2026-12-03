@@ -101,9 +101,25 @@ type RoundWithEntries = Round & {
 export function CrewView() {
   return (
     <RequireAuth title="You've been invited to a crew">
-      <CrewPage />
+      <CrewForUser />
     </RequireAuth>
   );
+}
+
+/**
+ * Opening the link joins the crew, but only for the account that opened it.
+ * Sessions are shared between tabs, so if someone signs out and a different
+ * account signs in (in any tab), a crew page left open would otherwise join
+ * the new account to the old one's crew. That account is asked instead.
+ * Signing in on the invite page from signed out still joins (no one opened it
+ * before). Keyed by user, so switching accounts starts the page over.
+ */
+function CrewForUser() {
+  const { user } = useAuth();
+  const [opener, setOpener] = useState<string | null>(null);
+  if (user && opener === null) setOpener(user.id);
+  if (!user) return null;
+  return <CrewPage key={user.id} autoJoin={opener === null || opener === user.id} />;
 }
 
 /** While waiting for a join request to be answered: how often to look. */
@@ -168,7 +184,7 @@ async function fetchCrew(code: string, join: boolean) {
   };
 }
 
-function CrewPage() {
+function CrewPage({ autoJoin }: { autoJoin: boolean }) {
   const { code } = useParams<{ code: string }>();
   const { user } = useAuth();
   const router = useRouter();
@@ -205,6 +221,9 @@ function CrewPage() {
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
+  // Signed in as someone other than whoever opened this page, and not in the
+  // crew: ask before joining (see CrewForUser).
+  const [askJoin, setAskJoin] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>("today");
   const tabsId = useId();
@@ -302,7 +321,7 @@ function CrewPage() {
   }
 
   const load = useCallback(
-    (join = false) =>
+    (join = false, onGone = () => setGone(true)) =>
       fetchCrew(code, join).then(
         (d) => {
           if (d.pending) return setPending(d.pending);
@@ -318,14 +337,16 @@ function CrewPage() {
           if (d.gameOrder !== undefined) setAccountOrder({ crewId: d.crew.id, games: d.gameOrder });
           setError(null);
         },
-        (e) => (e instanceof CrewGoneError ? setGone(true) : setError(errorMessage(e))),
+        (e) => (e instanceof CrewGoneError ? onGone() : setError(errorMessage(e))),
       ),
     [code],
   );
 
   useEffect(() => {
-    load(true);
-  }, [load]);
+    if (autoJoin) load(true);
+    // Only read: if you're not in the crew, it looks gone, so offer to join.
+    else load(false, () => setAskJoin(true));
+  }, [load, autoJoin]);
 
   // Waiting for the owner to let you in: you can't read the crew's version
   // yet, so look again every so often (opening the link again asks to join).
@@ -533,6 +554,28 @@ function CrewPage() {
     };
   }, [rankedGroups, rankingsGame, modes, findGame, rankingsPeriod, crew, finishedSinceReset, members, now]);
 
+  if (askJoin && !crew && !pending) {
+    return (
+      <div className="card stack">
+        <h1>Join this crew?</h1>
+        <p>You&apos;re signed in as a different account than the one that opened this page.</p>
+        <div className="row">
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setAskJoin(false);
+              load(true);
+            }}
+          >
+            Join crew
+          </button>
+          <Link href="/" className="btn back-home-btn">
+            Back to Scrim
+          </Link>
+        </div>
+      </div>
+    );
+  }
   if (gone) {
     return (
       <div className="card stack">
