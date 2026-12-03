@@ -1349,8 +1349,8 @@ describe("extension games list", () => {
 });
 
 describe("duplicate display names within a crew", () => {
-  const ZED = "00000000-0000-0000-0000-0000000000f1";
-  const ZED2 = "00000000-0000-0000-0000-0000000000f2";
+  const ZED = "00000000-0000-0000-0000-0000000000e1";
+  const ZED2 = "00000000-0000-0000-0000-0000000000e2";
   let crew: CrewRow;
 
   beforeAll(async () => {
@@ -1780,33 +1780,37 @@ describe("crew limits", () => {
     await createCrew(id(3), "Twenty Four Chars Is Ok1");
   });
 
-  it("keeps crew and display names to letters, numbers and single spaces", async () => {
-    for (const bad of ["Sam's Crew", "Two  Spaces", "Emoji 🎉", "José", "a_b"]) {
-      await expect(as(id(4), "select create_crew($1, 'UTC')", [bad])).rejects.toThrow(/letters, numbers and spaces/);
+  it("keeps emoji out of crew and display names, and allows anything else (0045)", async () => {
+    for (const bad of ["Emoji 🎉", "⭐ Stars"]) {
+      await expect(as(id(4), "select create_crew($1, 'UTC')", [bad])).rejects.toThrow(/can't use emoji/);
       await expect(as(id(4), "update profiles set display_name = $2 where id = $1", [id(4), bad])).rejects.toThrow(
-        /letters, numbers and spaces/,
+        /can't use emoji/,
       );
     }
-    const crew = await createCrew(id(4), "  Crew 42 ");
-    expect(crew.name).toBe("Crew 42");
-    await expect(as(id(4), "select update_crew_settings($1, p_name => 'Bad!')", [crew.id])).rejects.toThrow(
-      /letters, numbers and spaces/,
+    const crew = await createCrew(id(4), "  Sam's Crew ");
+    expect(crew.name).toBe("Sam's Crew");
+    await expect(as(id(4), "select update_crew_settings($1, p_name => 'Bad 🎉')", [crew.id])).rejects.toThrow(
+      /can't use emoji/,
     );
-    await as(id(4), "update profiles set display_name = $2 where id = $1", [id(4), "Player 2"]);
+    // Punctuation and accents are fine.
+    await as(id(4), "select update_crew_settings($1, p_name => 'José_Crew!')", [crew.id]);
+    for (const good of ["O'Neil", "José", "a_b!"]) {
+      await as(id(4), "update profiles set display_name = $2 where id = $1", [id(4), good]);
+    }
     // Older names still work, and new accounts get their name cleaned.
     await db.exec("alter table profiles disable trigger profiles_display_name_length");
-    await db.query("update profiles set display_name = 'O''Neil' where id = $1", [id(4)]);
+    await db.query("update profiles set display_name = 'Old 🎉' where id = $1", [id(4)]);
     await db.exec("alter table profiles enable trigger profiles_display_name_length");
     await db.query("update profiles set is_guest = false where id = $1", [id(4)]);
     await db.query(
       `insert into auth.users (id, raw_user_meta_data) values
-       ($1, '{"display_name":"  D''Arcy   Jr. "}'), ($2, '{"display_name":"!!!", "full_name":"Real Name"}'), ($3, '{"name":"🎉"}')`,
+       ($1, '{"display_name":"  D''Arcy   Jr. "}'), ($2, '{"display_name":"🎉", "full_name":"Real Name"}'), ($3, '{"name":"🎉"}')`,
       [id(51), id(52), id(53)],
     );
     const names = await as<{ display_name: string }>(ANN, "select display_name from profiles where id = any($1) order by id", [
       [id(51), id(52), id(53)],
     ]);
-    expect(names.map((n) => n.display_name)).toEqual(["DArcy Jr", "Real Name", "Player"]);
+    expect(names.map((n) => n.display_name)).toEqual(["D'Arcy Jr.", "Real Name", "Player"]);
   });
 
   it("keeps each account to 6 crews, owned and joined together, and checks that first when joining", async () => {
@@ -1822,23 +1826,23 @@ describe("crew limits", () => {
     await as(user, "select join_crew($1)", [joined.invite_code]);
 
     // In 6: no making or joining another.
-    await expect(createCrew(user, "One Too Many")).rejects.toThrow(/in 6 crews/);
-    await expect(as(user, "select join_crew($1)", [another.invite_code])).rejects.toThrow(/in 6 crews.*Leave one/);
+    await expect(createCrew(user, "One Too Many")).rejects.toThrow(/maximum number of crews/);
+    await expect(as(user, "select join_crew($1)", [another.invite_code])).rejects.toThrow(/maximum number of crews.*Leave one/);
     // The limit comes before anything about the crew itself.
-    await expect(as(user, "select join_crew('nosuchcrew')")).rejects.toThrow(/in 6 crews/);
+    await expect(as(user, "select join_crew('nosuchcrew')")).rejects.toThrow(/maximum number of crews/);
     // Opening a crew you're already in is fine.
     await as(user, "select join_crew($1)", [mine[0].invite_code]);
     await as(user, "select join_crew($1)", [joined.invite_code]);
 
     // Approval checks it too: asking while in 6 is refused, and so is being let in after filling up.
     await as(host, "select update_crew_settings($1, p_require_approval => true)", [another.id]);
-    await expect(as(user, "select join_crew($1)", [another.invite_code])).rejects.toThrow(/in 6 crews/);
+    await expect(as(user, "select join_crew($1)", [another.invite_code])).rejects.toThrow(/maximum number of crews/);
     await as(user, "select leave_crew($1)", [joined.id]);
     await as(user, "select join_crew($1)", [another.invite_code]); // asks
     await as(host, "select update_crew_settings($1, p_require_approval => false)", [joined.id]);
     await as(user, "select join_crew($1)", [joined.invite_code]); // back to 6
     await expect(as(host, "select answer_join_request($1, $2, true)", [another.id, user])).rejects.toThrow(
-      /already in 6 crews/,
+      /already in the maximum number of crews/,
     );
 
     // Leaving or deleting one makes room.
@@ -2265,8 +2269,14 @@ describe("crew rules", () => {
 
 describe("re-running migrations", () => {
   it("can run 0018 and 0019 again on a database that already has them", async () => {
-    await db.exec(MIGRATIONS.find((sql) => sql.includes("Limits that keep crews small"))!);
-    await db.exec(MIGRATIONS.find((sql) => sql.includes("More rules for crew owners"))!);
+    const from = MIGRATIONS.findIndex((sql) => sql.includes("Limits that keep crews small"));
+    const to = MIGRATIONS.findIndex((sql) => sql.includes("More rules for crew owners"));
+    expect([from, to].every((i) => i >= 0) && to > from).toBe(true);
+    for (const sql of MIGRATIONS.slice(from, to + 1)) await db.exec(sql);
+    // Their versions of functions later migrations changed (0046 dropped a
+    // parameter from update_crew_settings) come back, so play everything since
+    // on top, as a database catching up would.
+    for (const sql of MIGRATIONS.slice(to + 1)) await db.exec(sql);
     // Still working afterwards.
     const c = await createCrew(BOB, "Rerun Check");
     await as(BOB, "select update_crew_settings($1, p_allow_guests => false)", [c.id]);

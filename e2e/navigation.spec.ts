@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accounts, hasAccounts, loginBrowser, newGuest, NO_ACCOUNTS, signIn } from "./support/accounts";
+import { gameList } from "../src/games/registry";
 
 // 3. The header and footer buttons and links.
 
@@ -173,9 +174,11 @@ test("Games lists every game, crediting and linking each one", async ({ page }) 
   await page.getByRole("link", { name: "Games", exact: true }).click();
   await expect(page).toHaveURL(/\/games$/);
   await expect(page.getByRole("heading", { level: 1, name: "Games" })).toBeVisible();
+  // Every game in the registry, alphabetically, each credited to its maker.
+  const games = [...gameList()].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
   const items = page.locator("article ul li");
-  await expect(items).toHaveCount(3);
-  await expect(items.filter({ hasText: "Wordle" })).toHaveText("Wordle by The New York Times");
+  await expect(items).toHaveText(games.map((g) => `${g.name} by ${g.source}`));
+  await expect(items.filter({ hasText: /^Wordle by/ })).toHaveText("Wordle by The New York Times");
   await expect(items.filter({ hasText: "Krillion" })).toHaveText("Krillion by krillion.io");
   await expect(page.getByRole("link", { name: "Wordle", exact: true })).toHaveAttribute(
     "href",
