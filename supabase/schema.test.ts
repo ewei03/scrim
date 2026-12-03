@@ -2282,3 +2282,59 @@ describe("re-running migrations", () => {
     await as(BOB, "select update_crew_settings($1, p_allow_guests => false)", [c.id]);
   });
 });
+
+describe("blocked names (0052)", () => {
+  const id = (n: number) => `00000000-0000-0000-0000-0000000009${String(n).padStart(2, "0")}`;
+  const OWNER = id(1);
+  const blocked = (name: string) => db.query<{ b: boolean }>("select name_is_blocked($1) as b", [name]).then((r) => r.rows[0].b);
+
+  beforeAll(async () => {
+    await db.query(`insert into auth.users (id, raw_user_meta_data) values ($1, '{"display_name":"Name Owner"}')`, [OWNER]);
+    await db.query("update profiles set is_guest = false where id = $1", [OWNER]);
+  });
+
+  it("catches terms disguised with spacing, punctuation, case and look-alikes", async () => {
+    for (const name of ["faggot", "FAGGOT crew", "f.a.g.g.o.t", "f a g g o t", "f4gg0t", "xxNiggerxx", "c u n t", "Cunts", "$lut", "Big Dick", "kkk"]) {
+      expect(await blocked(name), name).toBe(true);
+    }
+  });
+
+  it("leaves innocent names that contain whole-word terms alone", async () => {
+    for (const name of ["Scunthorpe", "Cockatoo Club", "Grape Ninjas", "Analysis", "Cucumber", "Raccoon Gang", "Therapist", "Pakistan", "Spicy", "Shit Wordlers", "Damn Good"]) {
+      expect(await blocked(name), name).toBe(false);
+    }
+  });
+
+  it("refuses blocked crew names on create and rename", async () => {
+    await expect(createCrew(OWNER, "Slut Squad")).rejects.toThrow(/crew name isn't allowed/);
+    const crew = await createCrew(OWNER, "Nice Crew");
+    await expect(as(OWNER, "select update_crew_settings($1, p_name => 'p0rn hub')", [crew.id])).rejects.toThrow(
+      /crew name isn't allowed/,
+    );
+    // Other settings still save on a crew whose name is fine.
+    await as(OWNER, "select update_crew_settings($1, p_allow_guests => false)", [crew.id]);
+  });
+
+  it("refuses blocked display names, and new accounts with one become Player", async () => {
+    await expect(as(OWNER, "update profiles set display_name = 'Whore' where id = $1", [OWNER])).rejects.toThrow(
+      /display name isn't allowed/,
+    );
+    await as(OWNER, "update profiles set display_name = 'Fine Name' where id = $1", [OWNER]);
+    await db.query(`insert into auth.users (id, raw_user_meta_data) values ($1, '{"display_name":"n1gger"}')`, [id(2)]);
+    const { rows } = await db.query<{ display_name: string }>("select display_name from profiles where id = $1", [id(2)]);
+    expect(rows[0].display_name).toBe("Player");
+  });
+
+  it("keeps names that were set before the list", async () => {
+    await db.exec("alter table profiles disable trigger profiles_display_name_blocked");
+    await db.query("update profiles set display_name = 'Big Dick' where id = $1", [OWNER]);
+    await db.exec("alter table profiles enable trigger profiles_display_name_blocked");
+    // Changing something else on the profile is fine.
+    await db.query("update profiles set is_guest = false where id = $1", [OWNER]);
+  });
+
+  it("isn't readable or callable through the API", async () => {
+    await expect(as(OWNER, "select * from blocked_name_terms")).rejects.toThrow(/permission denied/);
+    await expect(as(OWNER, "select name_is_blocked('x')")).rejects.toThrow(/permission denied/);
+  });
+});
