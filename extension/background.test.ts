@@ -64,8 +64,12 @@ function fakeServer() {
 }
 
 /** Loads background.js with a fake chrome API; returns a way to send it messages. */
-function loadExtension(server: ReturnType<typeof fakeServer>) {
+function loadExtension(server: ReturnType<typeof fakeServer>, { tabsOpen = true } = {}) {
   const store: Record<string, unknown> = {};
+  /** Content scripts the catch-up added to game tabs. */
+  const injected: string[] = [];
+  /** Background tabs the catch-up opened. */
+  const opened: string[] = [];
   let listener: (msg: unknown, sender: unknown, respond: (r: unknown) => void) => void = () => {};
   const event = { addListener: () => {} };
   const chrome = {
@@ -90,8 +94,21 @@ function loadExtension(server: ReturnType<typeof fakeServer>) {
       },
     },
     // Every game is "open in a tab", so a catch-up only injects (nothing to wait for).
-    tabs: { query: async () => [{ id: 1 }], create: async () => ({ id: 2 }), remove: async () => {}, onUpdated: event },
-    scripting: { executeScript: async () => [] },
+    tabs: {
+      query: async () => (tabsOpen ? [{ id: 1 }] : []),
+      create: async ({ url }: { url: string }) => {
+        opened.push(url);
+        return { id: 100 + opened.length };
+      },
+      remove: async () => {},
+      onUpdated: event,
+    },
+    scripting: {
+      executeScript: async (opts: { files?: string[] }) => {
+        if (opts.files) injected.push(...opts.files);
+        return [];
+      },
+    },
   };
   runInNewContext(SOURCE, {
     chrome,
@@ -111,6 +128,9 @@ function loadExtension(server: ReturnType<typeof fakeServer>) {
     new Promise<Record<string, unknown>>((resolve) => listener(msg, sender, resolve as (r: unknown) => void));
   return {
     store,
+    injected,
+    opened,
+    send,
     pair: (user: string) => send({ type: "pair", token: server.token(user), supabaseUrl: SUPABASE, supabaseKey: "key", userId: user }),
     unpair: (forget = false) => send({ type: "unpair", ...(forget ? { forget } : {}) }),
     sync: () => send({ type: "sync" }),
@@ -180,5 +200,30 @@ describe("results across signing out and back in", () => {
     for (const r of Object.values(saved.ann)) r.seenAt = Date.now() - 4 * 86400000;
     await ext.pair("bob"); // connecting tidies up
     expect(ext.store.savedResults).toEqual({});
+  });
+});
+
+describe("background syncing", () => {
+  it("checks each game after connecting", async () => {
+    const ext = loadExtension(fakeServer());
+    await ext.pair("ann");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ext.injected.length).toBeGreaterThan(0);
+  });
+
+  it("stops the round under way on Turn off, and syncs as usual next time", async () => {
+    const ext = loadExtension(fakeServer(), { tabsOpen: false });
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await ext.pair("ann");
+    await wait(20);
+    expect(ext.opened).toHaveLength(1); // the first game, waiting to load
+    await ext.send({ type: "stop-sync" }, KRILLION_TAB);
+    await wait(700); // its tab closes; no more open
+    expect(ext.opened).toHaveLength(1);
+    await ext.pair("ann"); // the next sync
+    await wait(20);
+    expect(ext.opened).toHaveLength(2);
+    await ext.send({ type: "stop-sync" }, KRILLION_TAB);
+    await wait(700);
   });
 });

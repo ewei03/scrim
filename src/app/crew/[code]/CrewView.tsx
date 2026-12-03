@@ -98,26 +98,32 @@ type RoundWithEntries = Round & {
   }[];
 };
 
-export function CrewView() {
-  return (
-    <RequireAuth title="You've been invited to a crew">
-      <CrewForUser />
-    </RequireAuth>
-  );
-}
-
 /**
  * Opening the link joins the crew, but only for the account that opened it.
  * Sessions are shared between tabs, so if someone signs out and a different
  * account signs in (in any tab), a crew page left open would otherwise join
  * the new account to the old one's crew. That account is asked instead.
  * Signing in on the invite page from signed out still joins (no one opened it
- * before). Keyed by user, so switching accounts starts the page over.
+ * before).
+ *
+ * The opener is remembered here, outside RequireAuth: while signed out,
+ * RequireAuth shows the sign-in form instead of its children, so anything
+ * kept below it would be forgotten and the next account taken for the opener.
  */
-function CrewForUser() {
+export function CrewView() {
   const { user } = useAuth();
   const [opener, setOpener] = useState<string | null>(null);
   if (user && opener === null) setOpener(user.id);
+  return (
+    <RequireAuth title="You've been invited to a crew">
+      <CrewForUser opener={opener} />
+    </RequireAuth>
+  );
+}
+
+/** Keyed by user, so switching accounts starts the page over. */
+function CrewForUser({ opener }: { opener: string | null }) {
+  const { user } = useAuth();
   if (!user) return null;
   return <CrewPage key={user.id} autoJoin={opener === null || opener === user.id} />;
 }

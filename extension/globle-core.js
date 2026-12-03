@@ -4,7 +4,10 @@
 // From globle-game.com's code (checked 2026-11-26): today's game is in
 // localStorage "guesses": { countries: [names], day: "YYYY-MM-DD" } (local
 // date), and "statistics": { lastWin: "YYYY-MM-DD", usedGuesses: [n, ...],
-// ... }, where a win adds that day's guess count to usedGuesses. Guesses are
+// ... }, where a win adds that day's guess count to usedGuesses. Since
+// version 1.10.9 (checked 2026-12-02) lastWin is a full time instead
+// ("Thu, 03 Dec 2026 04:53:42 GMT") and "lastWinPuzzleDate" holds the day
+// ("2026-12-02", local date). Guesses are
 // unlimited, so a game is over once it's won. Globle has no puzzle numbers:
 // Scrim numbers its days from 2022-01-01. No accounts are read.
 (function (root) {
@@ -34,11 +37,24 @@
     const get = (key) => parse(entries.find(([k]) => k === key)?.[1]);
     const game = get("guesses");
     const stats = get("statistics");
-    if (!game || !stats || game.day !== today || String(stats.lastWin).slice(0, 10) !== today) return [];
+    if (!game || !stats || game.day !== today || winDay(stats) !== today) return [];
     const used = Array.isArray(stats.usedGuesses) ? stats.usedGuesses : [];
     const guesses = Number(used[used.length - 1]);
     if (!Number.isInteger(guesses) || guesses < 1 || guesses > MAX_GUESSES) return [];
     return [{ puzzle: String(numberFromDate(today)), guesses, day: today }];
+  }
+
+  /** The local "YYYY-MM-DD" of the last win: newer saves name it, older ones put it first in lastWin. */
+  function winDay(stats) {
+    const named = String(stats.lastWinPuzzleDate ?? "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(named)) return named;
+    const last = String(stats.lastWin ?? "");
+    if (/^\d{4}-\d{2}-\d{2}/.test(last)) return last.slice(0, 10);
+    // A full time ("Thu, 03 Dec 2026 04:53:42 GMT"): the day it was where the player is.
+    const t = new Date(last);
+    if (Number.isNaN(t.getTime())) return null;
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
   }
 
   function toResult(g) {

@@ -45,7 +45,9 @@ function Profile() {
     // Disconnect the extension, so whoever signs in next starts fresh and none
     // of their games land on this account.
     await askExtension("unpair");
-    await supabase().auth.signOut();
+    // Only this browser: other devices (and other copies of Scrim on the same
+    // Supabase project, e.g. localhost) stay signed in.
+    await supabase().auth.signOut({ scope: "local" });
     router.push("/");
   }
 

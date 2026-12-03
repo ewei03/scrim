@@ -6,8 +6,8 @@ crowns a winner, and the crew keeps rankings and every past day.
 
 **Games:** Wordle, NYT Connections, NYT Strands, Krillion, Contexto, Costcodle (Checkout and Classic),
 Poople, the Mini Crossword (Easy and Hard), Worldle, Globle, Waffle (daily), Nerdle (classic), Perceptle,
-Minecraftdle (Block, Item and Mob dailies) and Angledle (the daily Guess),
-today's puzzle only. Desktop
+Minecraftdle (Block, Item and Mob dailies), Angledle (the daily Guess), the GeoGuessr Daily Challenge
+(free account, signed in) and the TimeGuessr daily, today's puzzle only. Desktop
 Chrome only. Only free-to-play games are supported (`GameAdapter.free` is typed
 `true`).
 
@@ -34,7 +34,7 @@ game. Pasting the game's share text is the fallback; scores can't be typed in.
 | Concept | Lifetime | Notes |
 |---|---|---|
 | **Crew** | permanent | Friend group. The owner picks its games, time zone and spoiler setting. Rankings and past days. Link: `/crew/<code>` |
-| **Round** | one crew, one game, one puzzle | Nobody creates it: the first result for that puzzle starts it. Closes at midnight in the crew's time zone (New York time for Krillion, UTC−8 for Poople, UTC for Waffle and Nerdle, Madrid time for Minecraftdle) |
+| **Round** | one crew, one game, one puzzle | Nobody creates it: the first result for that puzzle starts it. Closes at midnight in the crew's time zone (New York time for Krillion, UTC−8 for Poople, UTC for Waffle, Nerdle and GeoGuessr, UTC−7 for TimeGuessr, Madrid time for Minecraftdle) |
 | **Entry** | one per player per round | Validated server-side. Source is `extension`, or `paste` as the fallback |
 
 - **Joining:** opening a crew's invite link joins it, unless someone in the
@@ -180,12 +180,31 @@ game. Pasting the game's share text is the fallback; scores can't be typed in.
   Only how close each guess was and which way to go are sent, not the angles.
   Angledle's day starts at 6 am local time, so a game played between midnight
   and 6 am is the day before's puzzle, whose round has usually closed.
+- `geoguessr.js` runs on geoguessr.com. The Daily Challenge lives on
+  GeoGuessr's server, so it asks the site's own API, signed in as the page
+  is: `/api/v3/challenges/daily-challenges/me` (your result, or nothing if
+  you haven't played), then `/api/v3/challenges/<token>/game` for each
+  round's score once the game is `finished`. It checks at load, on page
+  changes, every 10 s on a challenge and every minute elsewhere, and stops
+  once today's is found. Only the round scores are sent; the GeoGuessr
+  account id is hashed into the player id. No numbers, so Scrim numbers its
+  days from 2022-01-01 (UTC); highest total (out of 25,000) wins. Catch-up
+  visits find it too, wherever it was played.
+- `timeguessr.js` runs on timeguessr.com and reads the finished daily from
+  `sessionStorage["tg_final_score"]`, which the game writes as the fifth
+  round ends (archive dailies and other modes are ignored). Only the round
+  scores are sent, not the photos, years or places; highest total (out of
+  50,000) wins. sessionStorage belongs to the tab, so the result is only seen
+  in the tab it was played in, and there's no catch-up visit for it. Its day
+  ended at 07:00 UTC when checked (December 2026), so Scrim takes it as
+  midnight in UTC−7 all year; if TimeGuessr actually follows US Mountain
+  time, then in summer Scrim refuses the new daily for the first hour of each day.
 - Waffle and Nerdle change at midnight UTC. A player who switched either to
   local time can be a day off from everyone else for part of the day.
 - NYT games count whether or not you're signed in to NYT (saves under
   `…/<regiId>` or `…/ANON`). If a puzzle has both, the signed-in save wins.
 - One game, one Scrim account: each result carries a hashed player id (the
-  NYT/Krillion/Contexto/Mini Crossword account it was played on, or a random per-install id when
+  NYT/Krillion/Contexto/Mini Crossword/GeoGuessr account it was played on, or a random per-install id when
   played signed out). The first Scrim account to send a game claims it
   (`game_claims`, kept a week); the same game from another account gets
   `not-yours` and the extension drops it.

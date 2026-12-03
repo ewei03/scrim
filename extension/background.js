@@ -126,6 +126,13 @@ async function handle(msg) {
       await catchingUp?.catch(() => {});
       await catchUp();
       return { ok: true };
+    case "stop-sync":
+      // "Turn off" on the syncing warning: end the check under way (closing
+      // its tab, opening no more). The next one runs as usual.
+      if (catchingUp) stopped = true;
+      for (const finish of visits.values()) finish();
+      await hideCatchUpNotice();
+      return { ok: true };
     case "rankings": {
       const reply = await callRpc("extension_rankings", {});
       return reply.ok ? { ok: true, rows: reply.body ?? [] } : reply;
@@ -366,12 +373,17 @@ const CATCH_UP = [
   { game: "minecraftdleitem", url: "https://minecraftdle.com/items", today: () => zoneDays("Europe/Madrid", 2026, 11, 9) },
   { game: "minecraftdlemob", url: "https://minecraftdle.com/mobs", today: () => zoneDays("Europe/Madrid", 2026, 11, 9) },
   { game: "angledle", url: "https://angledle.com/", today: () => angledleDays() },
+  // Kept on GeoGuessr's server, so a page load finds a game played anywhere (signed in).
+  { game: "geoguessr", url: "https://www.geoguessr.com/daily-challenges", today: () => utcDays(2022, 1, 1) },
+  // TimeGuessr isn't here: its finished daily is only kept in the tab it was played in.
 ];
 const VISIT_TIMEOUT_MS = 20000;
 /** Tab id -> resolves the visit early once that tab reports a result. */
 const visits = new Map();
 /** The catch-up in progress, so a second request waits for it instead of starting another. */
 let catchingUp = null;
+/** Set by "Turn off" on the warning: the catch-up in progress stops at the next game. */
+let stopped = false;
 
 function catchUp() {
   catchingUp ??= checkEachGame().finally(() => {
@@ -381,8 +393,10 @@ function catchUp() {
 }
 
 async function checkEachGame() {
+  stopped = false;
   try {
     for (const g of CATCH_UP) {
+      if (stopped) break;
       const results = await getResults();
       if (results[`${g.game}:${g.today()}`]) continue;
       const scripts = contentScriptsFor(g.url);
@@ -417,7 +431,7 @@ async function showCatchUpNotice() {
   if (noticeTabId !== null && noticeTabId !== active.id) await hideCatchUpNotice();
   noticeTabId = active.id;
   await chrome.scripting
-    .executeScript({ target: { tabId: active.id }, func: renderNotice, args: [CATCH_UP_TITLE, CATCH_UP_BODY] })
+    .executeScript({ target: { tabId: active.id }, func: renderNotice, args: [CATCH_UP_TITLE, CATCH_UP_BODY, true] })
     .catch(() => {}); // a page the extension can't run on
 }
 
@@ -432,16 +446,17 @@ async function hideCatchUpNotice() {
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status !== "complete" || !visits.has(tabId)) return;
   chrome.scripting
-    .executeScript({ target: { tabId }, func: renderNotice, args: [CHECK_TAB_TITLE, CHECK_TAB_BODY] })
+    .executeScript({ target: { tabId }, func: renderNotice, args: [CHECK_TAB_TITLE, CHECK_TAB_BODY, true] })
     .catch(() => {});
 });
 
 /**
  * Runs in the page: shows a lasting warning in the bottom right, styled like
  * the result notices (scrim-content.js), or removes it when title is null.
- * Must be self-contained.
+ * With canTurnOff, a "Turn off" link stops this round of syncing (the next
+ * one still runs). Must be self-contained.
  */
-function renderNotice(title, body) {
+function renderNotice(title, body, canTurnOff) {
   document.querySelector("[data-scrim-catchup]")?.remove();
   if (title === null) return;
   const host = document.createElement("div");
@@ -454,10 +469,28 @@ function renderNotice(title, body) {
          border:2px solid #1c1b19;box-shadow:3px 3px 0 #1c1b19;padding:10px 14px;max-width:320px;cursor:pointer}
       .h{font-weight:700;letter-spacing:.06em;font-size:12px;color:#ff5b1f}
       .ti{font-weight:700;margin:2px 0}
+      .off{font:inherit;font-weight:700;display:inline;margin:0;padding:0;border:0;background:none;color:#1c1b19;
+           text-decoration:underline;cursor:pointer}
+      .off:hover{color:#ff5b1f}
+      .off:focus-visible{outline:2px dashed #ff5b1f;outline-offset:2px}
     </style>
     <div class="t" role="alert"><div class="h">SCRIM ⚠</div><div class="ti"></div><div class="b"></div></div>`;
   shadow.querySelector(".ti").textContent = title;
   shadow.querySelector(".b").textContent = body;
+  if (canTurnOff) {
+    const off = document.createElement("button");
+    off.type = "button";
+    off.className = "off";
+    off.textContent = "Turn off";
+    off.title = "Stop opening games in background tabs this time.";
+    off.addEventListener("click", (e) => {
+      e.stopPropagation();
+      host.remove();
+      chrome.runtime.sendMessage({ type: "stop-sync" }).catch(() => {});
+    });
+    // At the end of the message, on its last line.
+    shadow.querySelector(".b").append(" ", off);
+  }
   host.addEventListener("click", () => host.remove());
   document.body.appendChild(host);
 }

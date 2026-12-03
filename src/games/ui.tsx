@@ -5,12 +5,14 @@ import type { ConnectionsResult } from "./connections";
 import type { ContextoResult } from "./contexto";
 import { closeness, money, type CostcodleResult } from "./costcodle";
 import type { CostcodleClassicResult } from "./costcodle-classic";
+import type { GeoguessrResult } from "./geoguessr";
 import { TIERS, type KrillionResult } from "./krillion";
 import type { MinecraftdleResult } from "./minecraftdle";
 import type { NerdleResult } from "./nerdle";
 import { EVENTS, type PerceptleResult } from "./perceptle";
 import { foldPath, type PoopleResult } from "./poople";
 import type { StrandsResult } from "./strands";
+import type { TimeguessrResult } from "./timeguessr";
 import type { WordleResult } from "./wordle";
 import type { WorldleResult } from "./worldle";
 
@@ -33,6 +35,8 @@ const WITH_DETAIL: ReadonlySet<string> = new Set([
   "minecraftdleitem",
   "minecraftdlemob",
   "angledle",
+  "geoguessr",
+  "timeguessr",
 ]);
 
 export function hasResultDetail(gameId: string): boolean {
@@ -91,6 +95,14 @@ export function ResultDetail({ gameId, result }: { gameId: string; result: unkno
   if (gameId === "angledle") {
     const grid = (result as AngledleResult).grid;
     return grid ? <AngledleRows grid={grid} /> : null;
+  }
+  if (gameId === "geoguessr") {
+    const rounds = (result as GeoguessrResult).rounds;
+    return rounds ? <RoundScores game="GeoGuessr" rounds={rounds} max={5000} /> : null;
+  }
+  if (gameId === "timeguessr") {
+    const rounds = (result as TimeguessrResult).rounds;
+    return rounds ? <RoundScores game="TimeGuessr" rounds={rounds} max={10000} /> : null;
   }
   return null;
 }
@@ -301,6 +313,26 @@ function AngledleRows({ grid }: { grid: string[] }) {
         <span key={i} title={`Guess ${i + 1}: ${say(row)}`}>
           {ANGLE_DOTS[row[0]]}
           {row[1] ? ANGLE_WAYS[row[1]] : null}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * GeoGuessr and TimeGuessr: each round's score, coloured like Costcodle's
+ * chips by how much of the round's best it got.
+ */
+function RoundScores({ game, rounds, max }: { game: string; rounds: number[]; max: number }) {
+  const tone = (n: number) => (n >= max * 0.8 ? "near" : n >= max * 0.5 ? "mid" : "far");
+  return (
+    <span
+      className="citems"
+      aria-label={`${game} rounds: ${rounds.map((n) => n.toLocaleString("en-US")).join(", ")}`}
+    >
+      {rounds.map((n, i) => (
+        <span key={i} className={`citem citem-${tone(n)}`} title={`Round ${i + 1}: ${n.toLocaleString("en-US")}`}>
+          {n.toLocaleString("en-US")}
         </span>
       ))}
     </span>
