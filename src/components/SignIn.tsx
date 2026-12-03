@@ -4,7 +4,7 @@ import { useState } from "react";
 import { GoogleButton } from "@/components/GoogleButton";
 import { useTurnstile } from "@/components/Turnstile";
 import { cleanName, MAX_DISPLAY_NAME, typedName } from "@/lib/names";
-import { errorMessage, supabase } from "@/lib/supabase";
+import { errorMessage, rpc, supabase } from "@/lib/supabase";
 
 export function SignIn({ title = "Pick a name to get started" }: { title?: string }) {
   const [name, setName] = useState("");
@@ -17,9 +17,19 @@ export function SignIn({ title = "Pick a name to get started" }: { title?: strin
     setBusy(true);
     setError(null);
     try {
+      const displayName = cleanName(name, MAX_DISPLAY_NAME);
+      // Offensive names (0052/0053): refuse here, where the person can pick
+      // another, rather than the account quietly becoming "Player".
+      // If the check can't be made (0053 not run yet), sign in anyway: the
+      // database still turns a blocked name into "Player".
+      const allowed = await rpc<boolean>("display_name_allowed", { p_name: displayName }).catch(() => true);
+      if (!allowed) {
+        setError("That display name isn't allowed. Please pick another.");
+        return;
+      }
       const captchaToken = await getToken();
       const { error } = await supabase().auth.signInAnonymously({
-        options: { data: { display_name: cleanName(name, MAX_DISPLAY_NAME) }, captchaToken },
+        options: { data: { display_name: displayName }, captchaToken },
       });
       // Each token works once: get a new one in case this has to be tried again.
       reset();

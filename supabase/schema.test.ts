@@ -2032,6 +2032,7 @@ describe("function permissions", () => {
     "delete_account_plan",
     "delete_crew",
     "delete_custom_game",
+    "display_name_allowed",
     "extension_disconnect",
     "extension_games",
     "extension_rankings",
@@ -2053,7 +2054,15 @@ describe("function permissions", () => {
     "update_custom_game",
     "void_entry",
   ];
-  const EXTENSION = ["extension_disconnect", "extension_games", "extension_rankings", "extension_results", "extension_submit"];
+  // The extension's, plus the guest sign-in form's name check (0053).
+  const SIGNED_OUT = [
+    "display_name_allowed",
+    "extension_disconnect",
+    "extension_games",
+    "extension_rankings",
+    "extension_results",
+    "extension_submit",
+  ];
 
   const callable = async (role: string) =>
     (
@@ -2070,8 +2079,8 @@ describe("function permissions", () => {
     expect(await callable("authenticated")).toEqual(SITE);
   });
 
-  it("exposes only the extension's functions to the public key", async () => {
-    expect(await callable("anon")).toEqual(EXTENSION);
+  it("exposes only the extension's functions and the guest name check to the public key", async () => {
+    expect(await callable("anon")).toEqual(SIGNED_OUT);
   });
 
   it("doesn't let anyone record a score for someone else", async () => {
@@ -2336,5 +2345,14 @@ describe("blocked names (0052)", () => {
   it("isn't readable or callable through the API", async () => {
     await expect(as(OWNER, "select * from blocked_name_terms")).rejects.toThrow(/permission denied/);
     await expect(as(OWNER, "select name_is_blocked('x')")).rejects.toThrow(/permission denied/);
+    await expect(as(null, "select * from blocked_name_terms")).rejects.toThrow(/permission denied/);
+  });
+
+  it("lets the guest form check one name while signed out (0053)", async () => {
+    const allowed = (name: string) =>
+      as<{ ok: boolean }>(null, "select display_name_allowed($1) as ok", [name]).then((r) => r[0].ok);
+    expect(await allowed("f4gg0t")).toBe(false);
+    expect(await allowed("Scunthorpe")).toBe(true);
+    expect((await as<{ ok: boolean }>(OWNER, "select display_name_allowed('Whore') as ok"))[0].ok).toBe(false);
   });
 });
