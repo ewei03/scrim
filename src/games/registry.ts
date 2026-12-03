@@ -3,6 +3,7 @@ import { connections } from "./connections";
 import { contexto } from "./contexto";
 import { costcodle } from "./costcodle";
 import { costcodleClassic } from "./costcodle-classic";
+import { geoguessr } from "./geoguessr";
 import { globle } from "./globle";
 import { krillion } from "./krillion";
 import { minecraftdle, minecraftdleItem, minecraftdleMob } from "./minecraftdle";
@@ -11,6 +12,7 @@ import { nerdle } from "./nerdle";
 import { perceptle } from "./perceptle";
 import { poople } from "./poople";
 import { strands } from "./strands";
+import { timeguessr } from "./timeguessr";
 import type { GameAdapter } from "./types";
 import { waffle } from "./waffle";
 import { wordle } from "./wordle";
@@ -37,6 +39,8 @@ export const GAMES: Record<string, GameAdapter<unknown>> = {
   [minecraftdleItem.id]: minecraftdleItem,
   [minecraftdleMob.id]: minecraftdleMob,
   [angledle.id]: angledle,
+  [geoguessr.id]: geoguessr,
+  [timeguessr.id]: timeguessr,
 };
 
 export function getGame(id: string): GameAdapter<unknown> {

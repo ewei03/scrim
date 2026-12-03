@@ -12,6 +12,8 @@ import { manualKrillion } from "@/games/krillion";
 import { manualNerdle } from "@/games/nerdle";
 import { manualPerceptle } from "@/games/perceptle";
 import { manualAngledle } from "@/games/angledle";
+import { manualGeoguessr } from "@/games/geoguessr";
+import { manualTimeguessr } from "@/games/timeguessr";
 import { manualPoople } from "@/games/poople";
 import { manualStrands } from "@/games/strands";
 import { GAMES } from "@/games/registry";
@@ -1119,6 +1121,43 @@ describe("connections and krillion", () => {
     await submit(EVE, "angledle", { puzzle: A, solved: true, guesses: 2, grid: ["r", "g"] });
     expect(await stored(EVE, "angledle")).toEqual({ puzzle: A, solved: true, guesses: 2, grid: ["r", "g"] });
   });
+
+  it("works GeoGuessr's score out from its rounds, by the UTC date", async () => {
+    const { rows: n } = await db.query<{ g: number }>("select ((now() at time zone 'UTC')::date - date '2022-01-01') as g");
+    const G = String(n[0].g);
+    await as(ANN, "select set_crew_game($1, 'geoguessr', true)", [crew]);
+    await expect(submit(EVE, "geoguessr", { puzzle: G, score: 30000 })).rejects.toThrow(/between 0 and 25,000/);
+    await expect(submit(EVE, "geoguessr", { puzzle: G, score: 1, rounds: [1, 2, 3] })).rejects.toThrow(/5 rounds/);
+    await expect(submit(EVE, "geoguessr", { puzzle: G, score: 1, rounds: [5001, 0, 0, 0, 0] })).rejects.toThrow(
+      /between 0 and 5,000/,
+    );
+    await expect(submit(EVE, "geoguessr", { puzzle: String(Number(G) - 3), score: 100 })).rejects.toThrow();
+    // The claimed score doesn't count: it's the rounds added up.
+    await submit(ANN, "geoguessr", { puzzle: G, score: 25000, rounds: [4321, 5000, 2100, 3611, 3500] });
+    expect(await stored(ANN, "geoguessr")).toEqual({ puzzle: G, score: 18532, rounds: [4321, 5000, 2100, 3611, 3500] });
+    // A share without round details has only the total.
+    await submit(EVE, "geoguessr", { puzzle: G, score: 12000 });
+    expect(await stored(EVE, "geoguessr")).toEqual({ puzzle: G, score: 12000 });
+  });
+
+  it("needs TimeGuessr's five rounds, and closes its day at midnight in UTC-7", async () => {
+    const { rows: n } = await db.query<{ t: number }>(
+      "select ((now() at time zone 'Etc/GMT+7')::date - date '2023-05-31') as t",
+    );
+    const TG = String(n[0].t);
+    await as(ANN, "select set_crew_game($1, 'timeguessr', true)", [crew]);
+    await expect(submit(EVE, "timeguessr", { puzzle: TG, score: 40000 })).rejects.toThrow(/coloured grid/);
+    await expect(submit(EVE, "timeguessr", { puzzle: TG, score: 1, rounds: [10001, 0, 0, 0, 0] })).rejects.toThrow(
+      /between 0 and 10,000/,
+    );
+    await submit(ANN, "timeguessr", { puzzle: TG, score: 1, rounds: [8123, 9000, 7389, 6000, 8000] });
+    expect(await stored(ANN, "timeguessr")).toEqual({ puzzle: TG, score: 38512, rounds: [8123, 9000, 7389, 6000, 8000] });
+    const { rows: closes } = await db.query<{ ok: boolean }>(
+      `select round_closes_at($1, 'timeguessr', $2) = ((date '2023-05-31' + $2::int + 1)::timestamp at time zone 'Etc/GMT+7') as ok`,
+      [crew, TG],
+    );
+    expect(closes[0].ok).toBe(true);
+  });
 });
 
 describe("removing a game", () => {
@@ -1216,6 +1255,8 @@ describe("extension rankings", () => {
     minecraftdleitem: [2, 9].map((guesses) => ({ puzzle: "1", guesses })),
     minecraftdlemob: [7, 3].map((guesses) => ({ puzzle: "1", guesses })),
     angledle: [1, 3, 6, null, null].map((g) => manualAngledle("1", g)),
+    geoguessr: [manualGeoguessr("1", 25000), manualGeoguessr("1", 18532), manualGeoguessr("1", 18532), manualGeoguessr("1", 0)],
+    timeguessr: [manualTimeguessr("1", 50000), manualTimeguessr("1", 38512), manualTimeguessr("1", 0)],
   };
 
   it("judges results the same way as the site", async () => {

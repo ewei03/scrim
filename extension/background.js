@@ -366,6 +366,9 @@ const CATCH_UP = [
   { game: "minecraftdleitem", url: "https://minecraftdle.com/items", today: () => zoneDays("Europe/Madrid", 2026, 11, 9) },
   { game: "minecraftdlemob", url: "https://minecraftdle.com/mobs", today: () => zoneDays("Europe/Madrid", 2026, 11, 9) },
   { game: "angledle", url: "https://angledle.com/", today: () => angledleDays() },
+  // Kept on GeoGuessr's server, so a page load finds a game played anywhere (signed in).
+  { game: "geoguessr", url: "https://www.geoguessr.com/daily-challenges", today: () => utcDays(2022, 1, 1) },
+  // TimeGuessr isn't here: its finished daily is only kept in the tab it was played in.
 ];
 const VISIT_TIMEOUT_MS = 20000;
 /** Tab id -> resolves the visit early once that tab reports a result. */

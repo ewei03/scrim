@@ -81,6 +81,9 @@ function todaysPuzzles() {
     // One puzzle worldwide each, changing at midnight UTC.
     waffle: days(utc, Date.UTC(2022, 0, 21)),
     nerdle: days(utc, Date.UTC(2022, 0, 19)),
+    geoguessr: days(utc, Date.UTC(2022, 0, 1)),
+    // One daily worldwide, changing at midnight in UTC−7.
+    timeguessr: String(Math.floor((now.getTime() - 7 * 3600000 - Date.UTC(2023, 4, 31)) / 86400000)),
   };
 }
 
@@ -156,6 +159,8 @@ const AUTO_GAMES = [
   "minecraftdleitem",
   "minecraftdlemob",
   "angledle",
+  "geoguessr",
+  "timeguessr",
 ];
 
 /**
@@ -198,6 +203,8 @@ const GAME_NAMES = {
   minecraftdleitem: "Minecraftdle (Item)",
   minecraftdlemob: "Minecraftdle (Mob)",
   angledle: "Angledle",
+  geoguessr: "GeoGuessr",
+  timeguessr: "TimeGuessr",
   minicrossword: "Mini Crossword (Easy)",
   minicrosswordhard: "Mini Crossword (Hard)",
 };
@@ -221,6 +228,8 @@ const GAME_URLS = {
   minecraftdleitem: "https://minecraftdle.com/items",
   minecraftdlemob: "https://minecraftdle.com/mobs",
   angledle: "https://angledle.com/",
+  geoguessr: "https://www.geoguessr.com/daily-challenges",
+  timeguessr: "https://timeguessr.com/play?mode=daily",
   minicrossword: "https://minicrossword.com/",
   minicrosswordhard: "https://minicrossword.com/hard",
 };
@@ -520,6 +529,9 @@ function describe(game, result) {
     return { name: GAME_NAMES[game], score: String(result.guesses) };
   }
   if (game === "angledle") return { name: "Angledle", score: `${result.solved ? result.guesses : "X"}/6` };
+  // Same as the sites: the total, e.g. "18,532".
+  if (game === "geoguessr") return { name: "GeoGuessr", score: result.score.toLocaleString("en-US") };
+  if (game === "timeguessr") return { name: "TimeGuessr", score: result.score.toLocaleString("en-US") };
   // Same as the site: "1:23", "45s", "+2💡" for reveals.
   if (game === "minicrossword" || game === "minicrosswordhard") {
     const m = Math.floor(result.seconds / 60);
