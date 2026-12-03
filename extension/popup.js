@@ -1,5 +1,5 @@
 (async () => {
-  const c = await chrome.storage.local.get(["token", "displayName", "results", "scrimOrigin", "popupView", "backgroundSyncOff"]);
+  const c = await chrome.storage.local.get(["token", "displayName", "results", "scrimOrigin", "popupView"]);
   const status = document.getElementById("status");
   if (c.scrimOrigin) document.getElementById("scrim-link").href = c.scrimOrigin;
   if (c.token) {
@@ -21,7 +21,6 @@
     // has games played in other browsers.
     renderResults(c.results);
     setUpCheckGames();
-    setUpSyncToggle(c.backgroundSyncOff === true);
     setUpTabs(c.popupView ?? {}, c.scrimOrigin);
     loadServerResults();
     // Re-send saved results (anything not submitted yet goes in now), then
@@ -183,21 +182,6 @@ function setUpCheckGames() {
     button.textContent = "Check again";
     text.textContent =
       after < before ? "Found some. The rest aren't finished yet." : "No finished games detected.";
-  });
-}
-
-/**
- * The switch for opening games in background tabs to collect scores (see
- * catchUp in background.js). Also turned off from "Turn off" on its warning.
- */
-function setUpSyncToggle(off) {
-  const toggle = document.getElementById("sync-toggle");
-  toggle.checked = !off;
-  document.getElementById("sync-setting").hidden = false;
-  toggle.addEventListener("change", () => {
-    if (toggle.checked) chrome.storage.local.remove("backgroundSyncOff").catch(() => {});
-    // Through the background worker, so a check under way stops too.
-    else chrome.runtime.sendMessage({ type: "sync-off" }).catch(() => {});
   });
 }
 

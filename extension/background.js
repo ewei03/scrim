@@ -39,8 +39,6 @@ const isAllowed = (url, hosts) => {
 // Connecting and disconnecting only come from the Scrim site (via the bridge).
 // Anything else could point the extension at another server or account.
 const SITE_ONLY = new Set(["pair", "unpair"]);
-/** Set (to true) when the player turns off opening games in background tabs; kept across accounts. */
-const SYNC_OFF_KEY = "backgroundSyncOff";
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const fromSite = sender.id === chrome.runtime.id && isAllowed(sender.url ?? "", SITE_HOSTS);
@@ -124,14 +122,14 @@ async function handle(msg) {
       // From the popup: e.g. today's games were played on a phone, signed in
       // to the same game accounts as this browser. One already running (e.g.
       // from connecting) may have checked a game before it was finished: let it
-      // end, then check again. Asked for, so it runs even with syncing off.
+      // end, then check again.
       await catchingUp?.catch(() => {});
-      await catchUp({ force: true });
+      await catchUp();
       return { ok: true };
-    case "sync-off":
-      // "Turn off" on the syncing warning, or the popup's switch: stop opening
-      // games in background tabs, including any check under way.
-      await chrome.storage.local.set({ [SYNC_OFF_KEY]: true });
+    case "stop-sync":
+      // "Turn off" on the syncing warning: end the check under way (closing
+      // its tab, opening no more). The next one runs as usual.
+      if (catchingUp) stopped = true;
       for (const finish of visits.values()) finish();
       await hideCatchUpNotice();
       return { ok: true };
@@ -384,24 +382,21 @@ const VISIT_TIMEOUT_MS = 20000;
 const visits = new Map();
 /** The catch-up in progress, so a second request waits for it instead of starting another. */
 let catchingUp = null;
+/** Set by "Turn off" on the warning: the catch-up in progress stops at the next game. */
+let stopped = false;
 
-function catchUp({ force = false } = {}) {
-  catchingUp ??= checkEachGame(force).finally(() => {
+function catchUp() {
+  catchingUp ??= checkEachGame().finally(() => {
     catchingUp = null;
   });
   return catchingUp;
 }
 
-/** Whether the player turned off opening games in background tabs. */
-async function syncIsOff() {
-  return (await chrome.storage.local.get(SYNC_OFF_KEY))[SYNC_OFF_KEY] === true;
-}
-
-async function checkEachGame(force) {
+async function checkEachGame() {
+  stopped = false;
   try {
     for (const g of CATCH_UP) {
-      // Turned off (before or during this check): open no more tabs.
-      if (!force && (await syncIsOff())) break;
+      if (stopped) break;
       const results = await getResults();
       if (results[`${g.game}:${g.today()}`]) continue;
       const scripts = contentScriptsFor(g.url);
@@ -458,8 +453,8 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 /**
  * Runs in the page: shows a lasting warning in the bottom right, styled like
  * the result notices (scrim-content.js), or removes it when title is null.
- * With canTurnOff, a "Turn off" link stops the syncing for good (it can be
- * turned back on in the popup). Must be self-contained.
+ * With canTurnOff, a "Turn off" link stops this round of syncing (the next
+ * one still runs). Must be self-contained.
  */
 function renderNotice(title, body, canTurnOff) {
   document.querySelector("[data-scrim-catchup]")?.remove();
@@ -487,11 +482,11 @@ function renderNotice(title, body, canTurnOff) {
     off.type = "button";
     off.className = "off";
     off.textContent = "Turn off";
-    off.title = "Stop Scrim opening games in background tabs. Turn it back on from the extension's popup.";
+    off.title = "Stop opening games in background tabs this time.";
     off.addEventListener("click", (e) => {
       e.stopPropagation();
       host.remove();
-      chrome.runtime.sendMessage({ type: "sync-off" }).catch(() => {});
+      chrome.runtime.sendMessage({ type: "stop-sync" }).catch(() => {});
     });
     // At the end of the message, on its last line.
     shadow.querySelector(".b").append(" ", off);

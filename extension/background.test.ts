@@ -64,10 +64,12 @@ function fakeServer() {
 }
 
 /** Loads background.js with a fake chrome API; returns a way to send it messages. */
-function loadExtension(server: ReturnType<typeof fakeServer>) {
+function loadExtension(server: ReturnType<typeof fakeServer>, { tabsOpen = true } = {}) {
   const store: Record<string, unknown> = {};
   /** Content scripts the catch-up added to game tabs. */
   const injected: string[] = [];
+  /** Background tabs the catch-up opened. */
+  const opened: string[] = [];
   let listener: (msg: unknown, sender: unknown, respond: (r: unknown) => void) => void = () => {};
   const event = { addListener: () => {} };
   const chrome = {
@@ -93,8 +95,11 @@ function loadExtension(server: ReturnType<typeof fakeServer>) {
     },
     // Every game is "open in a tab", so a catch-up only injects (nothing to wait for).
     tabs: {
-      query: async () => [{ id: 1 }],
-      create: async () => ({ id: 2 }),
+      query: async () => (tabsOpen ? [{ id: 1 }] : []),
+      create: async ({ url }: { url: string }) => {
+        opened.push(url);
+        return { id: 100 + opened.length };
+      },
       remove: async () => {},
       onUpdated: event,
     },
@@ -124,6 +129,7 @@ function loadExtension(server: ReturnType<typeof fakeServer>) {
   return {
     store,
     injected,
+    opened,
     send,
     pair: (user: string) => send({ type: "pair", token: server.token(user), supabaseUrl: SUPABASE, supabaseKey: "key", userId: user }),
     unpair: (forget = false) => send({ type: "unpair", ...(forget ? { forget } : {}) }),
@@ -205,20 +211,19 @@ describe("background syncing", () => {
     expect(ext.injected.length).toBeGreaterThan(0);
   });
 
-  it("stays off once turned off", async () => {
-    const ext = loadExtension(fakeServer());
-    await ext.send({ type: "sync-off" }, KRILLION_TAB);
-    expect(ext.store.backgroundSyncOff).toBe(true);
+  it("stops the round under way on Turn off, and syncs as usual next time", async () => {
+    const ext = loadExtension(fakeServer(), { tabsOpen: false });
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     await ext.pair("ann");
-    await new Promise((r) => setTimeout(r, 50));
-    expect(ext.injected).toEqual([]);
-  });
-
-  it("still checks when asked to from the popup", async () => {
-    const ext = loadExtension(fakeServer());
-    await ext.send({ type: "sync-off" }, KRILLION_TAB);
-    await ext.pair("ann");
-    await ext.send({ type: "catch-up" }, { id: "scrim-ext" });
-    expect(ext.injected.length).toBeGreaterThan(0);
+    await wait(20);
+    expect(ext.opened).toHaveLength(1); // the first game, waiting to load
+    await ext.send({ type: "stop-sync" }, KRILLION_TAB);
+    await wait(700); // its tab closes; no more open
+    expect(ext.opened).toHaveLength(1);
+    await ext.pair("ann"); // the next sync
+    await wait(20);
+    expect(ext.opened).toHaveLength(2);
+    await ext.send({ type: "stop-sync" }, KRILLION_TAB);
+    await wait(700);
   });
 });
