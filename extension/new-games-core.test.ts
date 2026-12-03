@@ -54,10 +54,27 @@ describe("Worldle", () => {
 });
 
 describe("Globle", () => {
-  const save = (day: string, lastWin: string, used: number[]): [string, string][] => [
+  const save = (day: string, lastWin: string, used: number[], more: object = {}): [string, string][] => [
     ["guesses", JSON.stringify({ countries: ["Peru", "Chile"], day })],
-    ["statistics", JSON.stringify({ gamesWon: used.length, lastWin, currentStreak: 1, maxStreak: 1, usedGuesses: used, emojiGuesses: "" })],
+    [
+      "statistics",
+      JSON.stringify({ gamesWon: used.length, lastWin, currentStreak: 1, maxStreak: 1, usedGuesses: used, emojiGuesses: "", ...more }),
+    ],
   ];
+
+  it("reads today's win from a newer save (lastWin a full time, the day named)", () => {
+    // Won in the evening in the Americas: already the next day in UTC.
+    const newer = save("2026-12-02", "Thu, 03 Dec 2026 04:53:42 GMT", [27], { lastWinPuzzleDate: "2026-12-02" });
+    expect(globleCore.findFinishedGames(newer, "2026-12-02")).toEqual([
+      { puzzle: String(globleNumberFor(new Date(2026, 11, 2))), guesses: 27, day: "2026-12-02" },
+    ]);
+    expect(globleCore.findFinishedGames(newer, "2026-12-03")).toEqual([]);
+  });
+
+  it("falls back to lastWin's local day when the day isn't named", () => {
+    const at = new Date(2026, 11, 2, 21, 0); // 9 pm local
+    expect(globleCore.findFinishedGames(save("2026-12-02", at.toUTCString(), [5]), "2026-12-02")).toHaveLength(1);
+  });
 
   it("reads today's win", () => {
     expect(globleCore.findFinishedGames(save("2026-11-26", "2026-11-26", [9, 4]), "2026-11-26")).toEqual([
