@@ -3,11 +3,14 @@ const CONFIG_KEYS = ["token", "supabaseUrl", "supabaseKey", "scrimOrigin", "user
 /**
  * Everything tied to the connected account: its connection and the results
  * seen for it. Kept across accounts: "installId" (this browser's id, for games
- * played signed out of the game), "lastUserId" and "switchedAt" (see "pair").
+ * played signed out of the game), "lastUserId" and "switchedAt" (see "pair"),
+ * and "savedResults" (see stashResults).
  */
 const ACCOUNT_KEYS = [...CONFIG_KEYS, "results"];
 /** About two days of every game. */
 const MAX_RESULTS = 30;
+/** Saved results of a disconnected account are dropped once its newest is this old. */
+const SAVED_RESULTS_MS = 3 * 86400000;
 
 // What this build may talk to, read from the manifest (the store build drops
 // localhost). Chrome's "http://localhost/*" matches any port, so hosts are
@@ -69,9 +72,13 @@ async function handle(msg) {
       if (!token || !supabaseUrl || !supabaseKey) return { ok: false, error: "Missing pairing details" };
       if (!isAllowed(supabaseUrl, API_HOSTS)) return { ok: false, error: "That server isn't one Scrim uses" };
       // Results seen for someone else stay theirs: a different account (or a
-      // connection too old to say whose it was) starts with none.
+      // connection too old to say whose it was) starts with only its own,
+      // saved from when it was last connected here (none if it never was).
       const before = await chrome.storage.local.get(["token", "userId", "lastUserId"]);
-      if (!before.userId || before.userId !== userId) await chrome.storage.local.remove("results");
+      if (!before.userId || before.userId !== userId) {
+        await stashResults();
+        await restoreResults(userId);
+      }
       // Switching from one Scrim account to another in this browser: games
       // already finished here are the previous person's. Remember today's
       // puzzle for each game; anything up to it that's already finished when
@@ -92,6 +99,11 @@ async function handle(msg) {
       return { ok: true, ...synced };
     }
     case "unpair":
+      // Signing out keeps this account's results for when it signs in here
+      // again (so a crew joined then still gets today's scores); deleting the
+      // account forgets them.
+      if (msg.forget) await forgetResults();
+      else await stashResults();
       await disconnectToken();
       await chrome.storage.local.remove(ACCOUNT_KEYS);
       return { ok: true };
@@ -136,6 +148,43 @@ async function handle(msg) {
 
 async function getResults() {
   return (await chrome.storage.local.get("results")).results ?? {};
+}
+
+/**
+ * Files the connected account's results under its user id ("savedResults"),
+ * before it's disconnected or another account connects. They're its own games
+ * (submitted to its crews), so if it connects here again they come back:
+ * crews it joins in the meantime still get them, and the switch guard (see
+ * "pair") doesn't take them for the previous person's. Accounts not seen for
+ * a few days are dropped.
+ */
+async function stashResults() {
+  const { userId, results, savedResults } = await chrome.storage.local.get(["userId", "results", "savedResults"]);
+  const saved = { ...(savedResults ?? {}) };
+  if (userId && results && Object.keys(results).length) saved[userId] = prune(results);
+  const cutoff = Date.now() - SAVED_RESULTS_MS;
+  for (const [id, kept] of Object.entries(saved)) {
+    if (!Object.values(kept).some((r) => (r.seenAt ?? 0) > cutoff)) delete saved[id];
+  }
+  await chrome.storage.local.set({ savedResults: saved });
+}
+
+/** Makes an account's saved results (if any) the current ones, as it connects. */
+async function restoreResults(userId) {
+  const { savedResults } = await chrome.storage.local.get("savedResults");
+  const saved = { ...(savedResults ?? {}) };
+  const mine = (userId && saved[userId]) || {};
+  if (userId) delete saved[userId];
+  await chrome.storage.local.set({ results: mine, savedResults: saved });
+}
+
+/** Drops the connected account's results for good (the account was deleted). */
+async function forgetResults() {
+  const { userId, savedResults } = await chrome.storage.local.get(["userId", "savedResults"]);
+  if (!userId || !savedResults?.[userId]) return;
+  const saved = { ...savedResults };
+  delete saved[userId];
+  await chrome.storage.local.set({ savedResults: saved });
 }
 
 async function submitResult(game, result, raw, account, atLoad) {
@@ -262,7 +311,9 @@ async function callRpc(fn, args) {
   if (!res.ok) {
     const error = body?.message ?? `HTTP ${res.status}`;
     if (/not connected/i.test(error)) {
-      await chrome.storage.local.remove(ACCOUNT_KEYS); // token was revoked
+      // The token was revoked: keep the results in case this account connects again.
+      await stashResults();
+      await chrome.storage.local.remove(ACCOUNT_KEYS);
       return { ok: false, error: "not-connected" };
     }
     return { ok: false, error };

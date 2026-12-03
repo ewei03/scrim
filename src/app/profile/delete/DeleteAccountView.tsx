@@ -69,7 +69,7 @@ function DeleteAccount({ onDeleted }: { onDeleted: () => void }) {
     }
     // The account is gone: forget it in this browser too. Neither step can
     // undo the deletion, so failures here don't stop it.
-    await askExtension("unpair").catch(() => null);
+    await askExtension("unpair", { forget: true }).catch(() => null);
     await supabase()
       .auth.signOut({ scope: "local" })
       .catch(() => null);
