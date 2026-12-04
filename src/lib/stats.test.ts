@@ -64,4 +64,11 @@ describe("crewStats ranking", () => {
     const order = crewStats(wordle, rounds, ["ann", "bob", "cat"]).players.map((p) => p.userId);
     expect(order).toEqual(["bob", "ann", "cat"]);
   });
+
+  it("breaks a tie in wins, win rate and days played by average", () => {
+    const tied = [round(1, { ann: 2, cat: 3 }), round(2, { ann: 6, cat: 2 }), round(3, { bob: 1 }), round(4, { bob: 1 })];
+    const order = crewStats(wordle, tied, ["ann", "cat", "bob"]).players.map((p) => p.userId);
+    // Bob 2/2; Ann and Cat 1/2 each, Cat with the better average (2.50 vs 4.00).
+    expect(order).toEqual(["bob", "cat", "ann"]);
+  });
 });

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { GameAdapter } from "@/games/types";
-import type { PlayerStats } from "@/lib/stats";
+import { parseAverage, type PlayerStats } from "@/lib/stats";
 import { PlayerName } from "./PlayerName";
 
 type SortKey = "wins" | "played" | "winRate" | "average" | "streak";
@@ -26,14 +26,6 @@ function sortValue(p: PlayerStats, key: SortKey, game: GameAdapter<unknown>): nu
       // Longest streak, then a live one ahead of one that's over.
       return p.maxStreak + (p.streak === p.maxStreak && p.maxStreak > 0 ? 0.5 : 0);
   }
-}
-
-/** Reads an average as shown ("3.50", "$5.01", "1,234", "1:57", "1:04:05", "45s") into a number. */
-export function parseAverage(text: string): number | null {
-  const clean = text.replace(/[$,\s]/g, "").replace(/s$/i, "");
-  const parts = clean.split(":").map(Number);
-  if (parts.some((n) => Number.isNaN(n))) return null;
-  return parts.reduce((total, n) => total * 60 + n, 0);
 }
 
 function sorted(players: PlayerStats[], sort: Sort, game: GameAdapter<unknown>) {
@@ -131,13 +123,16 @@ export function Rankings({
   );
 }
 
-/** A player's place: players with identical records share a rank. */
+/** A player's place: players with identical records (average included) share a rank. */
 export function sharedRank(players: PlayerStats[], p: PlayerStats) {
   return (
     1 +
     players.findIndex(
       (o) =>
-        o.wins === p.wins && o.winRate === p.winRate && o.played === p.played,
+        o.wins === p.wins &&
+        o.winRate === p.winRate &&
+        o.played === p.played &&
+        o.average === p.average,
     )
   );
 }

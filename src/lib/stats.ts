@@ -23,7 +23,8 @@ export type PlayerStats = {
 
 /**
  * Only pass closed rounds of a single game. Players come back ranked by total
- * wins, then win rate, then days played (mirrored in extension_rankings, SQL).
+ * wins, then win rate, then days played (mirrored in extension_rankings, SQL),
+ * then average score (site only; players with no average go last).
  * Win rate and average only count days played; streaks count every day, so a
  * skipped day ends one.
  */
@@ -69,6 +70,29 @@ export function crewStats<R>(game: GameAdapter<R>, rounds: StatRound<R>[], membe
     };
   });
 
-  players.sort((a, b) => b.wins - a.wins || b.winRate - a.winRate || b.played - a.played);
+  // Average as a number, higher is better, or null if there's none.
+  const avg = new Map(
+    players.map((p) => {
+      const n = p.average === null ? null : parseAverage(p.average);
+      return [p.userId, n === null ? null : game.averageHigherIsBetter ? n : -n];
+    }),
+  );
+  const byAverage = (a: PlayerStats, b: PlayerStats) => {
+    const va = avg.get(a.userId)!;
+    const vb = avg.get(b.userId)!;
+    if (va === null || vb === null) return va === vb ? 0 : va === null ? 1 : -1;
+    return vb - va;
+  };
+  players.sort(
+    (a, b) => b.wins - a.wins || b.winRate - a.winRate || b.played - a.played || byAverage(a, b),
+  );
   return { players };
+}
+
+/** Reads an average as shown ("3.50", "$5.01", "1,234", "1:57", "1:04:05", "45s") into a number. */
+export function parseAverage(text: string): number | null {
+  const clean = text.replace(/[$,\s]/g, "").replace(/s$/i, "");
+  const parts = clean.split(":").map(Number);
+  if (parts.some((n) => Number.isNaN(n))) return null;
+  return parts.reduce((total, n) => total * 60 + n, 0);
 }
