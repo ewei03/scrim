@@ -29,11 +29,9 @@ export function miniNumberFor(date: Date): number {
   return Math.round((local - EPOCH_UTC) / DAY_MS);
 }
 
-/** 83 -> "1:23", 45 -> "45s", as the Mini writes times. */
+/** 83 -> "1:23", 20 -> "0:20": always m:ss, like other timed games. */
 export function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return m === 0 ? `${s}s` : `${m}:${String(s).padStart(2, "0")}`;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 // "Mini Crossword Easy #154: Title"

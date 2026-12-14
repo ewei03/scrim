@@ -532,11 +532,9 @@ function describe(game, result) {
   // Same as the sites: the total, e.g. "18,532".
   if (game === "geoguessr") return { name: "GeoGuessr", score: result.score.toLocaleString("en-US") };
   if (game === "timeguessr") return { name: "TimeGuessr", score: result.score.toLocaleString("en-US") };
-  // Same as the site: "1:23", "45s", "+2💡" for reveals.
+  // Same as the site: "1:23", "0:45", "+2💡" for reveals.
   if (game === "minicrossword" || game === "minicrosswordhard") {
-    const m = Math.floor(result.seconds / 60);
-    const s = result.seconds % 60;
-    const time = m === 0 ? `${s}s` : `${m}:${String(s).padStart(2, "0")}`;
+    const time = `${Math.floor(result.seconds / 60)}:${String(result.seconds % 60).padStart(2, "0")}`;
     return { name: GAME_NAMES[game], score: result.reveals ? `${time} +${result.reveals}💡` : time };
   }
   return { name: "Wordle", score: `${result.solved ? result.guesses : "X"}/6` };

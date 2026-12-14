@@ -62,17 +62,22 @@
     return { puzzle: g.puzzle, seconds: g.seconds, reveals: g.reveals };
   }
 
-  /** 83 -> "1:23", 45 -> "45s", as the Mini writes times. */
-  function formatTime(seconds) {
+  /** 83 -> "1:23", 45 -> "45s", as the Mini writes times in its share text. */
+  function shareTime(seconds) {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
     return m === 0 ? `${s}s` : `${m}:${String(s).padStart(2, "0")}`;
   }
 
+  /** 83 -> "1:23", 20 -> "0:20": always m:ss, as Scrim shows times. */
+  function formatTime(seconds) {
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  }
+
   /** Laid out like minicrossword.com's own share text (without the title and grid). */
   function shareText(result, level = "easy") {
     const reveals = result.reveals === 0 ? "No reveals!" : `Reveals: ${result.reveals}`;
-    return `Mini Crossword ${level === "hard" ? "Hard" : "Easy"} #${result.puzzle}\n${formatTime(result.seconds)} | ${reveals}\n\nPlay free at minicrossword.com/`;
+    return `Mini Crossword ${level === "hard" ? "Hard" : "Easy"} #${result.puzzle}\n${shareTime(result.seconds)} | ${reveals}\n\nPlay free at minicrossword.com/`;
   }
 
   function formatScore(result) {

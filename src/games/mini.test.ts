@@ -22,7 +22,7 @@ describe("parseMini", () => {
   it("reads seconds-only times, reveals and pauses, without a title or grid", () => {
     const r = parseMini("Mini Crossword Easy #155\n45s | Reveals: 2 | Pauses: 1\n\nPlay free at minicrossword.com/");
     expect(r).toEqual({ ok: true, result: { puzzle: "155", seconds: 45, reveals: 2 } });
-    expect(mini.formatScore(r.ok ? r.result : ({} as never))).toBe("45s +2💡");
+    expect(mini.formatScore(r.ok ? r.result : ({} as never))).toBe("0:45 +2💡");
   });
 
   it("turns away Hard, Unlimited and archive puzzles", () => {
